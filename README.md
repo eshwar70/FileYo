@@ -1,6 +1,12 @@
 # FileYo for Android
 
-Scan pages, adjust their edges and save searchable PDFs. Open and edit documents, spreadsheets and presentations locally on Android 12 or newer.
+Open and edit documents, spreadsheets, presentations and PDFs offline on Android 12 or newer.
+
+**[FileYo 2.2.0 update notes](docs/releases/2.2.0.md)** · The camera scanner has been removed and the app has been optimized to save space. The ARM64 APK is 21.1% smaller than 2.1.0.
+
+## Earlier development source
+
+This branch contains the 1.5.1 development source. The guide, screenshots and build instructions below describe that earlier version, including its scanner.
 
 [User guide](Guide.md) · [Privacy](app/src/main/assets/privacy.txt) · [Third-party notices](docs/notices/NOTICE.md)
 
