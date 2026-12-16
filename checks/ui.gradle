@@ -1,0 +1,21 @@
+gradle.beforeProject { p ->
+    if (p.path == ':app') {
+        p.pluginManager.withPlugin("com.android.application") {
+            p.android.testOptions.unitTests.includeAndroidResources = true
+            p.android.sourceSets.test.java.srcDir(p.rootProject.file('checks/ui'))
+            p.android.sourceSets.test.java.srcDir(p.rootProject.file('checks/extra'))
+            p.dependencies.add("testImplementation","org.robolectric:robolectric:4.16.1")
+            p.tasks.withType(Test).configureEach {
+                // Robolectric accesses Java's FileDescriptor when decoding camera JPEGs.
+                jvmArgs '--add-opens=java.base/java.io=ALL-UNNAMED'
+                forkEvery = 1
+                maxParallelForks = 3
+                maxHeapSize "1300m"
+                systemProperty "robolectric.dependency.repo.url","https://repo.maven.apache.org/maven2"
+                p.rootProject.file("build/testhome").mkdirs()
+                systemProperty "user.home",p.rootProject.file("build/testhome").absolutePath
+                systemProperty "folio.output",p.rootProject.file("build/preview").absolutePath
+            }
+        }
+    }
+}

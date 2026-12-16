@@ -1,0 +1,56 @@
+# FileYo 1.5.0 verification
+
+Release 20 updates the app.folio.scan package. Both ARM64 and universal have the same certificate as FileYo 1.4.0. The scanner works locally with the bundled Latin recognition model. The app requests only camera permission, with camera hardware marked optional.
+
+## Scanner checks
+
+* Thirteen JVM crop tests cover shadow, clutter, colored backgrounds, skew, low contrast, blank and incomplete frames, scale limits and 32 generated lighting and perspective variants.
+* Four synthetic 960 × 1280 photographs of tilted pages became 1145 × 1600 corrected pages in an Android graphics simulation. The chart, heading and footer stayed in the image. Compare the supplied input photo with page four of the demonstration PDF. The demonstration checks geometry only and contains no OCR layer.
+* On simulated Android 15, the photo queue handled auto crop, full frame and a 90° EXIF rotation during a forced OCR outage. Tests changed corners, checked dimensions, rejected a crossed selection, restored a crop from the private draft, expanded it to the full frame, and removed pages.
+* The review controls were tested with simulated touch. Dragging one corner moved that corner independently of the other three. The zoom button test used a simulated camera reporting 2× zoom, then checked the requested decrease, reset and increase.
+* With a mock Downloads provider, Done with auto-save off issued zero inserts. Review with auto-save enabled also issued zero inserts. With automatic saving enabled, a failed first save removed the incomplete entry and retained all pages. Retrying twice in quick succession published exactly one PDF.
+* Mock deletion checked ownership, document metadata and refusal of changed, unrelated or non-item targets. No existing user files were deleted. Actual deletion availability depends on the storage provider.
+* Independent PyMuPDF checks of the PDF writer verified page order, orientation, searchable supplied text, JPEGs and cross-reference offsets for both four and 100 pages. A separate file check exercised eight Office and PDF starter files with independent libraries.
+
+## Release checks and remaining limits
+
+The release passed 135 JVM tests. Both APKs passed signing, certificate continuity, alignment, intent registration, permission, asset and native engine checks. Release lint was skipped. Neither a USB phone nor a hardware-accelerated emulator was available on this VM. The app was not installed on a phone. Physical camera capture, pinch response, recognition accuracy on real photos and a phone's actual storage and deletion behavior remain unverified. Automatic edge finding can fail when the subject is indistinguishable from the background. Use Edit edges in that case.
+
+## Android simulation results
+
+All 13 Robolectric tests passed on simulated Android 15, including Back → Discard.
+
+- conversionMenu
+- homeAndPicker
+- fileIntentsResolve
+- preferencesPersistIndependently
+- scopedDownloadsDeletionRechecksOwnershipAndMetadata
+- orderedQueueRetainsPhotosWithoutOcr
+- retryPendingDownloadAfterFailure
+- scannerLaunchAndCameraDenial
+- jpegCropAndExport
+- navigateFullFrameDelete
+- jpegCropAndExport
+- dragTopLeftAndApply
+- zoomSteps
+6 dev.offlineoffice.app.doc.DocumentRoutingTest
+3 dev.offlineoffice.app.doc.VerifiedWriteTest
+2 dev.offlineoffice.app.doc.WordTextTest
+13 dev.offlineoffice.app.scan.PaperCropTest
+3 dev.offlineoffice.app.scan.ScanPdfTest
+7 dev.offlineoffice.app.session.MarkGeometryTest
+5 dev.offlineoffice.app.session.ScanPixelsTest
+4 dev.offlineoffice.app.session.WriterWordCountTest
+5 dev.offlineoffice.app.text.CsvParserTest
+7 dev.offlineoffice.app.text.LargeFileTest
+15 dev.offlineoffice.app.text.TextCodecTest
+9 dev.offlineoffice.app.text.WordCounterTest
+9 dev.offlineoffice.app.ui.viewers.pdf.PdfLayoutMathTest
+5 dev.offlineoffice.app.ui.viewers.pdf.PdfPicturesTest
+4 dev.offlineoffice.app.ui.viewers.pdf.PdfTextTest
+5 dev.offlineoffice.app.ui.viewers.pdf.SignatureInkTest
+20 dev.offlineoffice.office.EngineMessagesTest
+6 dev.offlineoffice.office.FakeSocketTest
+5 dev.offlineoffice.office.OfficeActionTest
+2 dev.offlineoffice.office.OfficeExportTest
+135 unit tests passed
