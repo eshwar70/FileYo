@@ -1,6 +1,6 @@
-# Folio dependencies
+# FileYo dependencies
 
-Folio is a modified build of Libreon under [GPL-3.0-or-later](../LICENSE). The component list below is adapted from Libreon. The engine notices are also bundled with this source package in [licenses](../licenses) and in the app assets.
+FileYo is a modified build of Libreon under [GPL-3.0-or-later](../LICENSE). The component list below is adapted from Libreon. The engine notices are also bundled with this source package in [licenses](../licenses) and in the app assets.
 
 ## Runtime
 
@@ -10,7 +10,8 @@ Folio is a modified build of Libreon under [GPL-3.0-or-later](../LICENSE). The c
 | Collabora Online browser front-end | Office editing UI in a local WebView | MPL-2.0 | Only local assets; online-only features stripped |
 | librevenge, libodfgen, libetonyek, libvisio (bundled with LibreOffice) | Apple Pages/Numbers/Keynote import (read-only); Visio import is part of the Collabora build | MPL-2.0 / LGPL-2.1+ dual licence | Built from the bundled tarballs in the LibreOffice tree |
 | PDFium (via bblanchon/pdfium-binaries) | PDF render, forms, save | BSD-3-Clause / Apache-2.0 | Includes FreeType (FTL), libjpeg-turbo (IJG/BSD), OpenJPEG (BSD-2), lcms2 (MIT), zlib (zlib); binaries packaging is MIT |
-| AndroidX CameraX 1.4.2 and ExifInterface 1.3.2 | Camera preview, photo capture and JPEG orientation | Apache-2.0 | Scanner only |
+| AndroidX ExifInterface | Transitive dependency of ML Kit | Apache-2.0 | The camera scanner was removed |
+| XZ Embedded | Local engine decompression | 0BSD | [Source and notices](../native/xz/README.md) |
 | commonmark-java 0.24.0 (`commonmark`, `commonmark-ext-gfm-tables`, `commonmark-ext-gfm-strikethrough`, `commonmark-ext-task-list-items`) | Markdown → HTML for the preview | BSD-2-Clause | Pure Java, no transitive dependencies |
 | Kotlin stdlib, kotlinx.coroutines | Language/runtime | Apache-2.0 | |
 | AndroidX (Compose, Material 3, Activity, Lifecycle, Room, DataStore, WebKit) | UI and persistence | Apache-2.0 | |
@@ -23,3 +24,5 @@ The test suites use JUnit 4.13.2 and optionally Robolectric 4.16.1. The independ
 ## On-device recognition
 
 This build includes [Google ML Kit text recognition](https://developers.google.com/ml-kit/vision/text-recognition/v2/android), bundled Latin model 16.0.1. See [ML Kit terms](https://developers.google.com/ml-kit/terms) for this separate dependency.
+
+See [additional notices](notices/NOTICE.md) and [redistribution review](verification.md).

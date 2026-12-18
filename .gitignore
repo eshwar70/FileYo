@@ -37,3 +37,22 @@ hs_err_pid*.log
 /Libreon_android_icons.png
 /third_party/pdf-prebuilt/
 /third_party/cache/
+
+# Local signing material, release archives and generated engine inputs
+*.jks
+*.p12
+*.keystore
+*.pem
+*.key
+*.apks
+*.zip
+*.log
+.env
+.env.*
+keystore.properties
+local.properties
+.DS_Store
+.kotlin/
+/third_party/
+/dist/
+/previous/
