@@ -28,7 +28,12 @@ class OfficeSession(
     private val workDir: File,
     /** Whether the page should open in the dark theme. */
     private val darkTheme: () -> Boolean,
-) : DocumentSession, DocumentTools, PdfExport {
+) : DocumentSession, DocumentTools, PdfExport, SaveAdvice {
+    override var prefersSaveAsNew = false
+        private set
+    override fun suggestedSaveName(displayName: String) =
+        displayName.substringBeforeLast('.') + "-copy." + displayName.substringAfterLast('.',working.extension)
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     /** Edited since the last save to the original. The engine's own flag also resets on recovery copies. */
@@ -37,6 +42,7 @@ class OfficeSession(
 
     /** The engine edits this copy in place. */
     private lateinit var working: File
+    internal suspend fun readCues() = withContext(Dispatchers.IO) { dev.offlineoffice.app.doc.speakerNotes(working) }
 
     lateinit var document: OfficeClient
         private set
@@ -56,6 +62,13 @@ class OfficeSession(
             workDir.deleteRecursively()
             workDir.mkdirs()
             file.copyTo(working)
+            prefersSaveAsNew = ext.lowercase() in setOf("docm","xlsm","pptm","dot","dotm","dotx","xlt","xltm","xltx","pot","potm","potx","ppsm","ott","ots","otp") ||
+                runCatching { java.util.zip.ZipFile(working).use { archive ->
+                    archive.entries().asSequence().any {
+                        it.name.startsWith("_xmlsignatures/") || it.name.endsWith("vbaProject.bin", true) ||
+                            it.name.contains("/externalLinks/") || it.name.contains("/pivotTables/")
+                    }
+                } }.getOrDefault(false)
         }
         document = OfficeClient(context)
         scope.launch { document.modified.collect { if (it) _dirty.value = true } }

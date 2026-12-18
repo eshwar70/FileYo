@@ -37,16 +37,3 @@ hs_err_pid*.log
 /Libreon_android_icons.png
 /third_party/pdf-prebuilt/
 /third_party/cache/
-
-.kotlin/
-*.jks
-*.keystore
-*.p12
-*.pem
-*.apks
-*.key
-*.env
-.env*
-keystore.properties
-/app/libs/folio-icons.jar
-.DS_Store

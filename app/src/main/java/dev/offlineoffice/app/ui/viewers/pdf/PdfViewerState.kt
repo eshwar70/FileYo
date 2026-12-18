@@ -91,6 +91,8 @@ class PdfViewerState(
     var viewport by mutableStateOf(IntSize.Zero)
     var paddingPx = 0f
 
+    var reviewWords by mutableStateOf<List<Pair<dev.offlineoffice.pdf.PdfTextRun,Float>>>(emptyList())
+    var reviewRevision by mutableIntStateOf(-1)
     var scannedPage by mutableIntStateOf(-1)
     var editTextMode by mutableStateOf(false)
     var textTarget by mutableStateOf<dev.offlineoffice.pdf.PdfTextRun?>(null)
@@ -105,6 +107,7 @@ class PdfViewerState(
         choosing = null
         tool = null
         textTarget = null
+        reviewWords=emptyList()
         scannedPage = -1
         editTextMode = !editTextMode
     }
@@ -270,7 +273,7 @@ class PdfViewerState(
                     x in r.left - tolerance..r.right + tolerance && y in r.top - tolerance..r.bottom + tolerance
                 }
             textRevision = revision
-            if (textTarget == null) onMessage(if (runs.isEmpty()) "No editable text here. Try Scan, or use Fill to add text." else "Tap outlined text or a form field")
+            if (textTarget == null) onMessage(if (runs.isEmpty()) "No editable text here. Try OCR, or use Fill to add text." else "Tap outlined text or a form field")
             return
         }
         if (field == null) {

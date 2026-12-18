@@ -9,9 +9,16 @@ import kotlinx.coroutines.flow.update
 
 /** App preferences, kept in SharedPreferences and exposed as state. */
 class Settings(context: Context) {
-    enum class ThemeMode(val label: String) { SYSTEM("Follow system"), LIGHT("Light"), DARK("Dark") }
+    enum class ThemeMode(val label: String) { LIGHT("Light"), DARK("Dark"), AMOLED("AMOLED"), SYSTEM("Auto") }
 
     private val prefs = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
+
+    private val _privateMode=MutableStateFlow(prefs.getBoolean("privateMode",false))
+    val privateMode=_privateMode.asStateFlow()
+    fun setPrivateMode(value:Boolean){
+        prefs.edit().putBoolean("privateMode",value).apply()
+        _privateMode.value=value
+    }
 
     private val _theme = MutableStateFlow(
         ThemeMode.entries.firstOrNull { it.name == prefs.getString(KEY_THEME, null) } ?: ThemeMode.SYSTEM,
@@ -30,12 +37,41 @@ class Settings(context: Context) {
         prefs.edit().putBoolean("darkPages", value).apply()
     }
 
-    private val _autoSaveScans = MutableStateFlow(prefs.getBoolean("autoSaveScans", false))
-    val autoSaveScans: StateFlow<Boolean> = _autoSaveScans.asStateFlow()
+    private val _hideUnused = MutableStateFlow(prefs.getBoolean("hideUnused", false))
+    val hideUnused = _hideUnused.asStateFlow()
+    fun setHideUnused(value: Boolean) {
+        _hideUnused.value = value
+        prefs.edit().putBoolean("hideUnused", value).apply()
+    }
 
-    fun setAutoSaveScans(value: Boolean) {
-        _autoSaveScans.value = value
-        prefs.edit().putBoolean("autoSaveScans", value).apply()
+    private val _versionHistory = MutableStateFlow(prefs.getBoolean("versionHistory", false))
+    val versionHistory = _versionHistory.asStateFlow()
+    fun setVersionHistory(value: Boolean) {
+        _versionHistory.value = value
+        prefs.edit().putBoolean("versionHistory", value).apply()
+    }
+
+    private val _recoverySeconds = MutableStateFlow(prefs.getInt("recoverySeconds", 60))
+    val recoverySeconds = _recoverySeconds.asStateFlow()
+    fun setRecoverySeconds(value: Int) {
+        require(value in listOf(30, 60, 300))
+        _recoverySeconds.value = value
+        prefs.edit().putInt("recoverySeconds", value).apply()
+    }
+
+    private val _timedText = MutableStateFlow(prefs.getBoolean("timedText", false))
+    val timedText = _timedText.asStateFlow()
+    fun setTimedText(value: Boolean) {
+        _timedText.value = value
+        prefs.edit().putBoolean("timedText", value).apply()
+    }
+
+    private val _autoSave = MutableStateFlow(prefs.getBoolean("autoSave", false))
+    val autoSave: StateFlow<Boolean> = _autoSave.asStateFlow()
+
+    fun setAutoSave(value: Boolean) {
+        _autoSave.value = value
+        prefs.edit().putBoolean("autoSave", value).apply()
     }
 
     /** Per-tab exceptions when dark document pages are enabled. */

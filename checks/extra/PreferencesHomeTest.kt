@@ -20,23 +20,40 @@ import org.robolectric.shadows.ShadowContentResolver
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], application = Application::class)
 class PreferencesHomeTest {
+    @Test fun scanPreferenceDoesNotEnableEditorWritesOnUpgrade() {
+        val app = RuntimeEnvironment.getApplication()
+        // Use the previous release's keys independently of the current Settings writer.
+        val previous = app.getSharedPreferences("settings", Context.MODE_PRIVATE)
+        assertTrue(previous.edit().putBoolean("autoSaveScans", true).putBoolean("darkPages", true).commit())
+        val upgraded = Settings(app)
+        assertFalse(upgraded.autoSave.value)
+        upgraded.setAutoSave(true)
+        assertTrue(previous.getBoolean("autoSave", false))
+        assertTrue(Settings(app).autoSave.value)
+        upgraded.setAutoSave(false)
+        assertFalse(upgraded.autoSave.value)
+        assertFalse(Settings(app).autoSave.value)
+        assertTrue(Settings(app).darkPages.value)
+        assertTrue(previous.getBoolean("autoSaveScans", false))
+    }
+
     @Test fun preferencesPersistIndependently() {
         val app = RuntimeEnvironment.getApplication()
         val settings = Settings(app)
         settings.setTheme(Settings.ThemeMode.DARK)
         assertFalse(settings.darkPages.value)
-        assertFalse(settings.autoSaveScans.value)
-        settings.setAutoSaveScans(true)
+        assertFalse(settings.autoSave.value)
+        settings.setAutoSave(true)
         settings.setDarkPages(true)
         settings.setLightPages("tab", true)
         val restored = Settings(app)
         assertTrue(restored.darkPages.value)
-        assertTrue(restored.autoSaveScans.value)
+        assertTrue(restored.autoSave.value)
         assertTrue("tab" in restored.lightTabs.value)
         restored.retainLightTabs(emptySet())
-        restored.setAutoSaveScans(false)
+        restored.setAutoSave(false)
         assertTrue(Settings(app).darkPages.value)
-        assertFalse(Settings(app).autoSaveScans.value)
+        assertFalse(Settings(app).autoSave.value)
         assertTrue(Settings(app).lightTabs.value.isEmpty())
     }
 

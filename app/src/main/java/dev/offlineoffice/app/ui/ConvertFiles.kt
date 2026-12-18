@@ -28,27 +28,13 @@ import java.io.File
 import kotlinx.coroutines.*
 
 @Composable
-internal fun ConvertShortcut(onClick: () -> Unit, onScan: () -> Unit) {
+internal fun ConvertShortcut(onClick: () -> Unit) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        val press = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
         FilledTonalButton(
-            onClick = onScan, modifier = Modifier.weight(1f).heightIn(min = 48.dp),
-            contentPadding = PaddingValues(horizontal = 8.dp), shape = MaterialTheme.shapes.large,
-        ) {
-            val ink = LocalContentColor.current
-            Canvas(Modifier.size(21.dp)) {
-                val u = size.width / 24
-                val pen = androidx.compose.ui.graphics.drawscope.Stroke(2*u)
-                drawRoundRect(ink, Offset(2*u, 6*u), androidx.compose.ui.geometry.Size(20*u, 15*u),
-                    androidx.compose.ui.geometry.CornerRadius(3*u), style = pen)
-                drawLine(ink, Offset(9*u,3*u), Offset(15*u,3*u),2*u,StrokeCap.Round)
-                drawCircle(ink,4*u,Offset(12*u,13.5f*u),style = pen)
-            }
-            Spacer(Modifier.width(8.dp))
-            Text("Create PDF")
-        }
-        FilledTonalButton(
+            interactionSource = press,
             onClick = onClick,
-            modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+            modifier = Modifier.weight(1f).heightIn(min = 48.dp).pressSpring(press),
             contentPadding = PaddingValues(horizontal = 8.dp),
             shape = MaterialTheme.shapes.large,
         ) {
@@ -68,14 +54,77 @@ internal fun ConvertShortcut(onClick: () -> Unit, onScan: () -> Unit) {
 
 /** Hosted above the tab content so opening Office doesn't cancel the conversion. */
 @Composable
-internal fun ConvertFiles(tabs: TabManager, show: Boolean, dismiss: () -> Unit, message: (String) -> Unit) {
+internal fun ConvertFiles(tabs: TabManager, show: Boolean, dismiss: () -> Unit, message: (String) -> Unit, savedCopy:()->Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var kind by rememberSaveable { mutableStateOf(Conversion.IMAGE_PDF) }
     var staged by rememberSaveable { mutableStateOf<String?>(null) }
-    var sources by rememberSaveable { mutableStateOf<List<String>>(emptyList()) }
+    var sources by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
     var busy by remember { mutableStateOf(false) }
     var job by remember { mutableStateOf<Job?>(null) }
+    var progress by remember { mutableStateOf("") }
+    var batchCount by remember { mutableIntStateOf(0) }
+    var complete by remember { mutableStateOf(false) }
+    var saved by remember { mutableIntStateOf(0) }
+    val failures = remember { mutableStateListOf<BatchFailure>() }
+    var summary by remember { mutableStateOf<String?>(null) }
+    val defaults = remember(context) { context.getSharedPreferences("imagePdf",android.content.Context.MODE_PRIVATE) }
+    var separate by rememberSaveable { mutableStateOf(false) }
+    var review by rememberSaveable { mutableStateOf(false) }
+    fun photoOptions() = PhotoOptions(
+        PhotoPaper.entries.firstOrNull { it.name == defaults.getString("paper","A4") } ?: PhotoPaper.A4,
+        defaults.getInt("margin",0).takeIf { it in listOf(0,18,36) } ?: 0,
+        defaults.getInt("quality",92).takeIf { it in listOf(72,92,100) } ?: 92
+    )
+    var setup by remember { mutableStateOf(false) }
+    var options by rememberSaveable { mutableStateOf(TableImport()) }
+    var folder by remember { mutableStateOf<Uri?>(null) }
+    fun runBatch(tree: Uri?) {
+        if (tree != null && !busy) {
+            val pending = sources.map { Uri.parse(it) }
+            failures.clear()
+            complete=false
+            batchCount = pending.size
+            saved = 0
+            busy = true
+            progress = "Preparing ${pending.size} files…"
+            job = scope.launch {
+                try {
+                    kind.convertBatch(context,tabs,pending,tree,{ progress = it },{ failures.add(it) },{ saved++ },photoOptions(),options)
+                    complete=saved>0 && saved==pending.size && failures.isEmpty()
+                    summary = "$saved of ${pending.size} copies saved"
+                } catch (e: CancellationException) {
+                    summary = "Stopped · $saved copies saved"
+                    throw e
+                } catch (e: Exception) {
+                    summary = e.message ?: "Could not open the destination folder."
+                } finally {
+                    progress = ""
+                    batchCount = 0
+                    busy = false
+                    job = null
+                }
+            }
+        }
+    }
+    val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()){folder=it}
+    folder?.let { tree ->
+        var files by remember(tree) { mutableStateOf("") }
+        LaunchedEffect(tree){
+            files=sources.take(60).map { uri->
+                val name=runCatching { FileAccess(context).meta(Uri.parse(uri)).displayName }.getOrDefault("Copy")
+                name.substringBeforeLast('.').take(80)+"."+kind.extension
+            }.joinToString("\n")
+        }
+        AlertDialog(onDismissRequest={folder=null},title={Text("Save ${sources.size} copies?")},
+            text={Column(Modifier.verticalScroll(rememberScrollState())){
+                Text("Folder · "+tree.lastPathSegment.orEmpty())
+                Text("The provider may rename duplicates.",style=MaterialTheme.typography.bodySmall)
+                Text(files)
+                if(sources.size>60)Text("… and ${sources.size-60} more")
+            }},confirmButton={TextButton(enabled=files.isNotEmpty(),onClick={folder=null;runBatch(tree)}){Text("Convert")}},
+            dismissButton={TextButton(onClick={folder=null}){Text("Cancel")}})
+    }
     val save = rememberLauncherForActivityResult(CreateTypedDocument()) { uri ->
         val file = staged?.let { File(context.cacheDir, File(it).name) } ?: return@rememberLauncherForActivityResult
         staged = null
@@ -88,88 +137,175 @@ internal fun ConvertFiles(tabs: TabManager, show: Boolean, dismiss: () -> Unit, 
             else -> scope.launch {
                 busy = true
                 try {
-                    FileAccess(context).safeWrite(uri, file)
-                    message("Converted copy saved")
-                    runCatching { tabs.open(uri, OpenOrigin.PICKER, kind.output.mimeType) }
-                        .onFailure { message("Saved. Use Open file to view the copy.") }
+                    check(file.length()>0) { "Temporary copy missing" }
+                    withContext(NonCancellable) { FileAccess(context).safeWrite(uri, file) }
                 } catch (e: CancellationException) { throw e }
-                catch (e: Exception) { message("Could not verify the saved copy. Try another location.") }
-                finally { file.delete(); busy = false }
+                catch (e: Exception) {
+                    message("Could not verify the saved copy. Try another location.")
+                    return@launch
+                } finally { file.delete(); busy = false }
+                ensureActive()
+                savedCopy()
+                message("Converted copy saved")
+                try {
+                    if (tabs.open(uri, OpenOrigin.PICKER, kind.mime) == null) {
+                        message("Saved. Use Open file to view the copy.")
+                    }
+                } catch (e: CancellationException) { throw e }
+                catch (e: Exception) { message("Saved. Use Open file to view the copy.") }
             }
         }
     }
     fun convert(uris: List<Uri>) {
         if (uris.isEmpty() || busy || staged != null) return
-        if (kind == Conversion.IMAGE_PDF && uris.size > 12) {
-            message("Choose up to 12 photos per PDF to limit memory use.")
+        if (uris.size > 1 && (!kind.images || separate)) {
+            sources = ArrayList(uris.distinct().map { it.toString() })
+            folderPicker.launch(null)
             return
         }
         busy = true
         job = scope.launch {
             var temp: File? = null
             try {
-                val type = kind.output
+                val type = kind
                 val file = File.createTempFile("convert-", "." + type.extension, context.cacheDir)
                 temp = file
                 // The Office engine expects to create its output itself.
                 file.delete()
                 val name = if (uris.size == 1) DocumentKind.safeName(FileAccess(context).meta(uris.first()).displayName)
                     .substringBeforeLast('.').take(90) else "Images"
-                kind.convert(context,tabs,uris,file)
+                kind.convert(context,tabs,uris,file,photoOptions().copy(progress={progress=it}),options)
                 ensureActive()
                 check(file.length() > 0) { "No output was produced." }
                 sources = ArrayList(uris.map { it.toString() })
                 staged = file.name
-                save.launch(type.mimeType to "$name.${type.extension}")
+                save.launch(type.mime to "$name.${type.extension}")
                 temp = null
             } catch (e: TimeoutCancellationException) {
                 message("This file took too long to open. Open it first and try Export a copy.")
             } catch (e: CancellationException) { throw e }
             catch (e: Exception) { message(e.message ?: "Could not convert the file.") }
             finally {
+                progress = ""
                 if (temp != null) { staged = null; temp.delete() }
                 busy = false
                 job = null
             }
         }
     }
-    val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { convert(it) }
-    val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) convert(listOf(uri))
+    val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { photos ->
+        if (photos.isNotEmpty() && (photos.size>1 || kind==Conversion.IMAGE_PDF)) {
+            sources = ArrayList(photos.distinct().map { it.toString() })
+            review = true
+        } else convert(photos)
     }
-    if (show) AlertDialog(
-        onDismissRequest = dismiss,
-        title = { Text("Convert files") },
-        text = {
+    if (review) PhotoOrder(sources,kind==Conversion.IMAGE_PDF,separate,photoOptions(),{review=false}) { ordered,split,options ->
+        review = false
+        separate = split
+        if (kind == Conversion.IMAGE_PDF) defaults.edit().putString("paper",options.paper.name)
+            .putInt("margin",options.margin).putInt("quality",options.quality).apply()
+        convert(ordered)
+    }
+    val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { convert(it) }
+    if(setup) {
+        val csv=kind==Conversion.CSV_EXCEL || kind==Conversion.CSV_JSON
+        AlertDialog(onDismissRequest={setup=false},title={Text(kind.label)},text={
             Column(Modifier.verticalScroll(rememberScrollState())) {
-                Text("Choose a conversion, then select your files. A new copy is saved on your device.", style = MaterialTheme.typography.bodyMedium)
-                Spacer(Modifier.height(12.dp))
-                Conversion.entries.forEach { option ->
-                    Row(Modifier.fillMaxWidth().clickable {
+                if(csv){
+                    Text("Values stay as text, including leading zeros.")
+                    TextButton(onClick={
+                        val enc=listOf("","UTF-8","UTF-16LE","UTF-16BE","windows-1252","ISO-8859-1")
+                        options=options.copy(encoding=enc[(enc.indexOf(options.encoding)+1)%enc.size])
+                    }){Text("Encoding · "+options.encoding.ifEmpty{"Automatic"})}
+                    val delimiters=listOf("",";",",","\t","|")
+                    val index=delimiters.indexOf(options.separator)
+                    TextButton(onClick={options=options.copy(separator=delimiters[(index+1)%delimiters.size])}){
+                        Text("Separator · "+listOf("Automatic","Semicolon","Comma","Tab","Pipe")[index])
+                    }
+                    TextButton(onClick={options=options.copy(dateOrder=when(options.dateOrder){""->"DMY";"DMY"->"MDY";else->""})}){
+                        Text("Dates · "+options.dateOrder.ifEmpty{"Keep unchanged"})
+                    }
+                    if(options.dateOrder.isNotEmpty())OutlinedTextField(options.dateColumns,{options=options.copy(dateColumns=it.take(120))},
+                        label={Text("Date columns e.g. 2,4")},supportingText={Text("Convert valid dates with a four-digit year to YYYY-MM-DD.")})
+                } else {
+                    Text("Leave blank to estimate columns or enter vertical boundaries as percentages from the left. Applies to all pages.")
+                    OutlinedTextField(options.boundaries,{options=options.copy(boundaries=it.take(200))},label={Text("Column edges e.g. 20,65,80")})
+                }
+            }
+        },confirmButton={TextButton(enabled=runCatching { options.edges();options.dates() }.isSuccess,onClick={
+            setup=false
+            if(csv)filePicker.launch(arrayOf("text/*","application/vnd.ms-excel","application/octet-stream"))
+            else if(kind.images)imagePicker.launch(arrayOf("image/*"))
+            else filePicker.launch(arrayOf("application/pdf","application/x-pdf"))
+        }){Text("Choose files")}},dismissButton={TextButton(onClick={setup=false}){Text("Cancel")}})
+    }
+    if (show) ConversionPages(dismiss,office={source->
+        kind=Conversion.OFFICE_PDF
+        options=TableImport()
+        dismiss()
+        filePicker.launch(source.mimeTypes.toTypedArray())
+    }) { option ->
                         kind = option
+                        options=TableImport()
                         dismiss()
                         when (option) {
+                            Conversion.WORD_EXCEL -> filePicker.launch(arrayOf("application/vnd.openxmlformats-officedocument.wordprocessingml.document","application/octet-stream"))
                             Conversion.OFFICE_PDF -> filePicker.launch(DocumentKind.entries
                                 .filter { it.engine == DocumentKind.Engine.OFFICE }.flatMap { it.mimeTypes }.distinct().toTypedArray())
-                            Conversion.PDF_WORD -> filePicker.launch(arrayOf("application/pdf"))
+                            Conversion.PDF_WORD, Conversion.PDF_TEXT, Conversion.PDF_VISUAL_WORD, Conversion.PDF_SLIDES ->
+                                filePicker.launch(arrayOf("application/pdf", "application/x-pdf"))
+                            Conversion.CSV_EXCEL, Conversion.CSV_JSON, Conversion.PDF_EXCEL, Conversion.PDF_GRID, Conversion.PDF_CSV, Conversion.IMAGE_EXCEL -> setup=true
+                            Conversion.MARKDOWN_WORD, Conversion.TEXT_WORD, Conversion.TEXT_PDF, Conversion.MARKDOWN_PDF -> filePicker.launch(arrayOf("text/*","application/octet-stream"))
                             else -> imagePicker.launch(arrayOf("image/*"))
                         }
-                    }.padding(vertical = 13.dp),verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text(option.label,style = MaterialTheme.typography.titleSmall)
-                            Text(option.hint,style = MaterialTheme.typography.bodySmall,color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        }
-                        Icon(Icons.AutoMirrored.Outlined.ArrowForward,null,Modifier.size(20.dp),tint = MaterialTheme.colorScheme.primary)
-                    }
+    }
+    if (busy) AlertDialog(
+        onDismissRequest = {},
+        icon = {
+            if (batchCount > 0) {
+                CircularProgressIndicator(progress = { (saved + failures.size).toFloat() / batchCount.coerceAtLeast(1) })
+            } else if (feedbackMotionEnabled()) {
+                CircularProgressIndicator()
+            }
+        },
+        title = { Text(if (job == null) "Saving and verifying…" else "Converting…") },
+        text = {
+            Column {
+                if (progress.isNotBlank()) Text(progress, Modifier.padding(bottom = 12.dp))
+                if (batchCount > 0) {
+                    Text("$saved verified · ${failures.size} failed · $batchCount total",style=MaterialTheme.typography.bodySmall)
+                } else if (progress.isBlank()) {
+                    Text(kind.label,style=MaterialTheme.typography.bodyMedium)
                 }
             }
         },
-        confirmButton = { TextButton(onClick = dismiss) { Text("Cancel") } }
-    )
-    if (busy) AlertDialog(
-        onDismissRequest = {},
-        title = { Text(if (job == null) "Saving copy…" else "Converting…") },
-        text = { LinearProgressIndicator(Modifier.fillMaxWidth()) },
         confirmButton = { job?.let { TextButton(onClick = { it.cancel() }) { Text("Cancel") } } }
     )
+    summary?.let { result ->
+        val selected=remember(result){mutableStateListOf<Uri>().apply { addAll(failures.map{it.uri}) }}
+        AlertDialog(
+            onDismissRequest = { summary = null },
+            icon = if(complete) ({DrawCheck(Modifier.size(40.dp))}) else null,
+            title = { Text(result) },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState())) {
+                    if (complete) Text("Completed copies are in the selected folder.")
+                    failures.forEach { failure->
+                        Row(verticalAlignment=Alignment.CenterVertically){
+                            Checkbox(failure.uri in selected,onCheckedChange={checked->if(checked)selected.add(failure.uri) else selected.remove(failure.uri)})
+                            Text(failure.message,Modifier.padding(vertical=5.dp))
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { summary = null }) { Text("Done") } },
+            dismissButton = {
+                if (failures.isNotEmpty()) TextButton(enabled=selected.isNotEmpty(),onClick = {
+                    sources = ArrayList(selected.map { it.toString() })
+                    summary = null
+                    folderPicker.launch(null)
+                }) { Text("Retry selected") }
+            }
+        )
+    }
 }

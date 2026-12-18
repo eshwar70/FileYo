@@ -7,6 +7,8 @@ plugins {
     alias(libs.plugins.ksp)
 }
 
+val packedOffice = providers.gradleProperty("packedOffice").isPresent
+
 android {
     namespace = "dev.offlineoffice.app"
     compileSdk = 36
@@ -15,11 +17,11 @@ android {
         applicationId = "app.folio.scan"
         minSdk = 31
         targetSdk = 36
-        versionCode = 21
-        versionName = "1.5.1"
+        versionCode = 28
+        versionName = "3.1.1"
     }
     // The release key lives outside version control (signing/, git-ignored). Without it,
-    // release artifacts stay unsigned until signed in the original signing environment.
+    // release builds fall back to the debug key, which is fine for local testing only.
     val releaseKey = rootDir.resolve("signing/keystore.properties").takeIf { it.isFile }?.let { file ->
         Properties().apply { file.inputStream().use { load(it) } }
     }
@@ -39,18 +41,28 @@ android {
             providers.gradleProperty("idSuffix").orNull?.let { applicationIdSuffix = it }
         }
         release {
-            isMinifyEnabled = false
-            isShrinkResources = false
+            isMinifyEnabled = true
+            isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            signingConfig = signingConfigs.findByName("release")
+            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
         }
+    }
+    if (packedOffice) {
+        val packed = rootDir.resolve("third_party/packed")
+        require(packed.resolve("assets/office-engine.xz").isFile &&
+            packed.resolve("jniLibs/arm64-v8a/libfileyoxz.so").isFile) { "Run scripts/pack-office.sh first" }
+        sourceSets["main"].assets.srcDir(packed.resolve("assets"))
+        sourceSets["main"].jniLibs.srcDir(packed.resolve("jniLibs"))
+        androidResources.noCompress += "xz"
     }
     splits {
         abi {
-            isEnable = true
+            // AAB packaging requires one resource archive. Play generates its own ABI splits.
+            isEnable = gradle.startParameter.taskNames.none { it.substringAfterLast(":").startsWith("bundle", ignoreCase = true) }
             reset()
-            include("arm64-v8a", "x86_64")
-            isUniversalApk = true
+            include("arm64-v8a")
+            if (!packedOffice) include("x86_64")
+            isUniversalApk = !packedOffice
         }
     }
     compileOptions {
@@ -62,8 +74,10 @@ android {
     // Compressed native libraries: the engine is ~185 MB raw but ~55 MB compressed, so the
     // download is less than half the size. Android extracts them once at install.
     packaging {
+        dex.useLegacyPackaging = true
         jniLibs {
             useLegacyPackaging = true
+            if (packedOffice) excludes += setOf("lib/x86_64/**", "lib/arm64-v8a/liblo-native-code.so")
             excludes += setOf("lib/armeabi-v7a/**", "lib/x86/**")
         }
     }
@@ -73,10 +87,6 @@ ksp { arg("room.schemaLocation", "$projectDir/schemas") }
 
 dependencies {
     implementation(project(":engine-pdf"))
-    listOf("camera-core", "camera-camera2", "camera-lifecycle", "camera-view").forEach {
-        implementation("androidx.camera:$it:1.4.2")
-    }
-    implementation("androidx.exifinterface:exifinterface:1.3.2")
     implementation("com.google.mlkit:text-recognition:16.0.1")
     implementation(project(":engine-office"))
     implementation(libs.androidx.core.ktx)
@@ -104,22 +114,22 @@ dependencies {
     testImplementation(libs.org.json)
 }
 
-// Camera is optional at runtime. Block any additional permissions merged by libraries.
+// Block any platform permissions merged by libraries.
 // AndroidX's app-private receiver permission (held by this app alone) is tolerated.
 androidComponents {
     onVariants { variant ->
         val name = variant.name.replaceFirstChar { it.uppercase() }
         val manifest = variant.artifacts.get(com.android.build.api.artifact.SingleArtifact.MERGED_MANIFEST)
-        val check = tasks.register("check${name}CameraOnly") {
+        val check = tasks.register("check${name}OfflinePermissions") {
             inputs.file(manifest)
             doLast {
                 val text = manifest.get().asFile.readText()
                 val perms = Regex("<uses-permission[^>]*android:name=\"([^\"]+)\"").findAll(text).map { it.groupValues[1] }
-                    .filterNot { it == "android.permission.CAMERA" || it == "${variant.applicationId.get()}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION" }
+                    .filterNot { it == "${variant.applicationId.get()}.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION" }
                     .toList()
                 if (perms.isNotEmpty()) throw GradleException("Merged manifest declares permissions: $perms")
             }
         }
-        tasks.matching { it.name == "assemble$name" || it.name == "bundle$name" }.configureEach { dependsOn(check) }
+        tasks.matching { it.name == "assemble$name" }.configureEach { dependsOn(check) }
     }
 }

@@ -64,7 +64,7 @@ public class ConvertHomeTest {
             try(OutputStream out=new FileOutputStream(new File(folder,"convert.png"))) {
                 image.compress(Bitmap.CompressFormat.PNG,100,out);
             }
-            hit(v,140,216);
+            assertTrue("Images to PDF action", ToolsHomeTestKt.clickLabel(v, "Images to PDF")); settle();
             Intent pick=Shadows.shadowOf(c.get()).getNextStartedActivity();
             assertNotNull("Images to PDF opens picker",pick);
             assertEquals(Intent.ACTION_OPEN_DOCUMENT,pick.getAction());

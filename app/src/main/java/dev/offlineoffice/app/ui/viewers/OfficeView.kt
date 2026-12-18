@@ -191,7 +191,11 @@ fun OfficeView(session: OfficeSession, onSave: () -> Unit, onReload: () -> Unit)
                 onClose = { findOpen = false; document.clearFind() },
             )
         } else if (editing && !session.readOnly && state == OfficeClient.State.Ready && !LocalFullScreen.current) {
-            OfficeTools(session.kind, document, ::pickImage)
+            val hidden by settings.hideUnused.collectAsState()
+            OfficeTools(session.kind, document, hidden, ::pickImage)
+        }
+        if (session.kind == DocumentKind.PRESENTATION && !findOpen && state == OfficeClient.State.Ready && !LocalFullScreen.current) {
+            RehearsalClock(session)
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {
             AndroidView(
@@ -216,7 +220,15 @@ fun OfficeView(session: OfficeSession, onSave: () -> Unit, onReload: () -> Unit)
                 modifier = Modifier.fillMaxSize(),
             )
             when (val s = state) {
-                OfficeClient.State.Loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
+                OfficeClient.State.Loading -> Column(
+                    Modifier.fillMaxSize().padding(24.dp),
+                    verticalArrangement = Arrangement.Center,
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    dev.offlineoffice.app.ui.LoadingShimmer()
+                    Text("Preparing the offline editor…", Modifier.padding(top = 14.dp))
+                    dev.offlineoffice.app.ui.EngineProgress(context)
+                }
                 is OfficeClient.State.Failed -> Column(
                     Modifier.fillMaxSize().padding(24.dp),
                     verticalArrangement = Arrangement.Center,
@@ -249,7 +261,7 @@ fun OfficeView(session: OfficeSession, onSave: () -> Unit, onReload: () -> Unit)
 
 /** Only shown while editing. The engine owns the formatting toolbar at the bottom. */
 @Composable
-private fun OfficeTools(kind: DocumentKind, document: OfficeClient, pickImage: () -> Unit) {
+private fun OfficeTools(kind: DocumentKind, document: OfficeClient, hideUnused: Boolean, pickImage: () -> Unit) {
     val type = when (kind) {
         DocumentKind.WORD -> "text"
         DocumentKind.SPREADSHEET -> "spreadsheet"
@@ -258,6 +270,12 @@ private fun OfficeTools(kind: DocumentKind, document: OfficeClient, pickImage: (
     }
     val menus = remember(type) { OfficeAction.entries.filter { it.type == type }.groupBy { it.group } }
     val busy by document.pictureBusy.collectAsState()
+    var more by rememberSaveable(type, hideUnused) { mutableStateOf(false) }
+    val primary = when (kind) {
+        DocumentKind.WORD -> listOf("Style", "Insert", "Review")
+        DocumentKind.SPREADSHEET -> listOf("Number", "Data")
+        else -> listOf("Slide", "Layout")
+    }
     var formula by rememberSaveable { mutableStateOf(false) }
     Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
         Row(
@@ -276,11 +294,16 @@ private fun OfficeTools(kind: DocumentKind, document: OfficeClient, pickImage: (
                     Icon(Icons.Outlined.AddPhotoAlternate, "Insert picture", tint = MaterialTheme.colorScheme.primary)
                 }
             }
-            menus.forEach { (group, actions) ->
+            val visible = if (hideUnused && !more) menus.filterKeys { it in primary } else menus
+            if (hideUnused) {
+                TextButton(onClick = { more = !more }) { Text(if (more) "Less" else "More") }
+            }
+            visible.forEach { (group, actions) ->
                 ToolMenu(group) { close ->
                     actions.forEach { action ->
                         DropdownMenuItem(
                             text = { Text(action.label) },
+                            trailingIcon = { action.hotkey?.let { key -> Text("Ctrl+Shift+$key") } },
                             onClick = { close(); document.applyAction(action) },
                         )
                     }
@@ -457,3 +480,64 @@ private fun OfficeFindBar(document: OfficeClient, canReplace: Boolean, onClose: 
 private const val EDIT_HINT_MS = 6_000L
 private const val SELECTION_HINT_MS = 8_000L
 private const val SELECTION_TIP_TIMES = 2
+
+/** A monotonic rehearsal clock survives recomposition and screen rotation. */
+@Composable
+private fun RehearsalClock(session: OfficeSession) {
+    val tabId=session.tabId
+    var notes by remember(tabId){mutableStateOf(false)}
+    var current by rememberSaveable(tabId){mutableStateOf(0)}
+    if(notes){
+        var cues by remember(tabId){mutableStateOf<List<dev.offlineoffice.app.doc.Cue>?>(null)}
+        LaunchedEffect(tabId){ cues=runCatching{session.readCues()}.getOrDefault(emptyList()) }
+        AlertDialog(onDismissRequest={notes=false},title={Text("Rehearsal notes")},text={
+            val data=cues
+            when{
+                data==null->Text("Opening notes…")
+                data.isEmpty()->Text("Use a saved PPTX with up to 500 slides and 16 MiB of slide XML.")
+                else->{
+                    val i=current.coerceIn(data.indices)
+                    Column(Modifier.verticalScroll(rememberScrollState())){
+                        Text("Saved slide ${i+1} of ${data.size} · manual navigation")
+                        Text("Notes are visible on mirrored screens. Use a separate display for slide-only output.")
+                        SlideDisplay(session,i,data.size){notes=false}
+                        Row{
+                            TextButton(onClick={current=i-1},enabled=i>0){Text("Previous")}
+                            TextButton(onClick={current=i+1},enabled=i<data.lastIndex){Text("Next")}
+                        }
+                        Text(data[i].slide.take(240))
+                        Text(data[i].notes.ifBlank{"No notes"})
+                        data.getOrNull(i+1)?.let{ Text("Next slide · "+it.slide.take(300)) }
+                    }
+                }
+            }
+        },confirmButton={TextButton(onClick={notes=false}){Text("Close")}})
+    }
+    var accumulated by rememberSaveable(tabId) { mutableStateOf(0L) }
+    var started by rememberSaveable(tabId) { mutableStateOf(0L) }
+    var now by remember(tabId) { mutableStateOf(android.os.SystemClock.elapsedRealtime()) }
+    LaunchedEffect(started) {
+        while (started != 0L) {
+            now = android.os.SystemClock.elapsedRealtime()
+            delay(1000L)
+        }
+    }
+    val elapsed = (accumulated + if (started == 0L) 0L else (now - started).coerceAtLeast(0L)) / 1000L
+    Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onClick={notes=true}){Text("Notes")}
+            Text("%02d:%02d".format(elapsed / 60, elapsed % 60), Modifier.weight(1f))
+            TextButton(onClick = {
+                now = android.os.SystemClock.elapsedRealtime()
+                if (started == 0L) started = now
+                else {
+                    accumulated += (now - started).coerceAtLeast(0L)
+                    started = 0L
+                }
+            }) { Text(if (started != 0L) "Pause" else if (accumulated > 0) "Resume" else "Start") }
+            if (started != 0L || accumulated > 0) {
+                TextButton(onClick = { accumulated = 0L; started = 0L }) { Text("Reset") }
+            }
+        }
+    }
+}

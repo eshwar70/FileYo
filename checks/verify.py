@@ -1,7 +1,7 @@
 """Audit the actual APK, not just the source manifest. Set ANDROID_HOME to the build SDK."""
 import hashlib, os, re, subprocess, sys, zipfile
 from pathlib import Path
-from xml.etree import ElementTree as ET
+from release_parity import CAMERA_LIBS
 apk=Path(sys.argv[1]).resolve()
 sdk=Path(os.environ['ANDROID_HOME'])/'build-tools/35.0.0'
 root=Path(__file__).resolve().parents[1]
@@ -14,11 +14,12 @@ for item in ["package: name='app.folio.scan'", "sdkVersion:'31'", "targetSdkVers
     assert item in features,item
 assert 'application-debuggable' not in features
 permissions=set(re.findall(r"uses-permission[^:]*: name='(android\.permission\.[^']+)'",command("aapt","dump","permissions",apk)))
-assert permissions=={"android.permission.CAMERA"},permissions
-assert not re.search(r"uses-feature: name='android\.hardware\.camera",features)
-assert "uses-feature-not-required: name='android.hardware.camera'" in features
-print("PASS launch target, camera-only Android permission, optional camera hardware, non-debuggable release")
+assert not permissions, permissions
+assert 'android.hardware.camera' not in features
+print("PASS launch target, no Android platform permissions or camera feature, non-debuggable release")
 manifest=command("aapt","dump","xmltree",apk,'AndroidManifest.xml')
+for forbidden in ('android.permission.CAMERA','android.hardware.camera','androidx.camera.', '.scan.ScanActivity'):
+    assert forbidden not in manifest, forbidden
 for action in ['VIEW','EDIT','SEND','SEND_MULTIPLE']:
     assert 'android.intent.action.'+action in manifest
 for mime in ['application/msword','application/vnd.ms-excel','application/vnd.ms-powerpoint','application/pdf']+[
@@ -32,7 +33,11 @@ with zipfile.ZipFile(apk) as z:
     listed=set(z.namelist())
     abis=set(n.split('/')[1] for n in listed if n.startswith('lib/'))
     assert abis==({'arm64-v8a'} if 'arm64-v8a' in apk.name else {'arm64-v8a','x86_64'})
+    assert not {Path(n).name for n in listed} & CAMERA_LIBS
+    assert any(n.startswith('assets/mlkit-google-ocr-models/') for n in listed)
     for abi in abis:
+        for lib in ('libmlkit_google_ocr_pipeline.so','liboopdf.so','libpdfium.so','liblo-native-code.so'):
+            assert f'lib/{abi}/{lib}' in listed, lib
         for engine in ['lok','pdf-prebuilt']:
             folder=root/'third_party'/engine/'jniLibs'/abi
             assert folder.is_dir()

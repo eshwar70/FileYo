@@ -2,6 +2,13 @@
 package dev.offlineoffice.app
 
 import android.content.ClipData
+import androidx.compose.runtime.mutableStateOf
+import dev.offlineoffice.app.doc.Attachment
+import dev.offlineoffice.app.doc.FileAccess
+import dev.offlineoffice.app.ui.ImageStudio
+import dev.offlineoffice.app.ui.LibraryPreview
+import dev.offlineoffice.app.ui.AttachmentInbox
+import dev.offlineoffice.app.ui.NoteDialog
 import android.content.Context
 import android.content.Intent
 import android.graphics.Color
@@ -62,8 +69,25 @@ class MainActivity : ComponentActivity() {
 
     private val app get() = application as OfficeApp
 
+    internal var runShortcut:((Int)->Boolean)?=null
+    override fun onKeyShortcut(keyCode:Int,event:android.view.KeyEvent):Boolean{
+        if(event.isCtrlPressed && !event.isShiftPressed && !event.isAltPressed && event.repeatCount==0 &&
+            runShortcut?.invoke(keyCode)==true)return true
+        return super.onKeyShortcut(keyCode,event)
+    }
+
+    internal fun savedCopy(){confirmedSave.value++}
+    private val confirmedSave=mutableStateOf(0)
+    private val openingProblem = mutableStateOf<String?>(null)
+    private val inbox = mutableStateOf<List<Uri>>(emptyList())
+    private val note = mutableStateOf<String?>(null)
+    private val preview = mutableStateOf<Triple<Uri,String,Boolean>?>(null)
+    private var incomingType: String? = null
     private val openDocuments = registerForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
-        uris.forEach { open(it, OpenOrigin.PICKER, null) }
+        if (uris.size > 1) {
+            incomingType = null
+            inbox.value = uris
+        } else uris.forEach { open(it, OpenOrigin.PICKER, null) }
     }
 
     /** The tab being saved with "Save as", and the name suggested for it. */
@@ -74,6 +98,7 @@ class MainActivity : ComponentActivity() {
         if (uri == null) return@registerForActivityResult
         lifecycleScope.launch {
             val result = app.tabs.saveAs(tabId, uri)
+            if(result==SaveResult.Saved)confirmedSave.value++
             val saved = app.tabs.tabs.value.firstOrNull { it.id == tabId }?.displayName
             if (result == SaveResult.Saved && saved != null && saved != suggested) {
                 // The picker does not replace a file whose name is typed in: Android picks a free
@@ -113,6 +138,7 @@ class MainActivity : ComponentActivity() {
                 }
             }
             file.delete()
+            if(result.isSuccess)confirmedSave.value++
             Toast.makeText(this@MainActivity, if (result.isSuccess) "Copy exported" else "Could not export the file", Toast.LENGTH_SHORT).show()
         }
     }
@@ -125,11 +151,16 @@ class MainActivity : ComponentActivity() {
         pendingSaveAs = savedInstanceState?.getStringArray(KEY_PENDING_SAVE_AS)?.let { it[0] to it[1] }
         pendingNewFile = savedInstanceState?.getStringArray(KEY_PENDING_NEW_FILE)?.let { NewFile(it[0], it[1], it[2].ifEmpty { null }) }
         setContent {
+            val privateMode by app.settings.privateMode.collectAsState()
+            androidx.compose.runtime.SideEffect {
+                val secure=android.view.WindowManager.LayoutParams.FLAG_SECURE
+                if(privateMode) window.addFlags(secure) else window.clearFlags(secure)
+            }
             val mode by app.settings.theme.collectAsState()
             val dark = when (mode) {
                 Settings.ThemeMode.SYSTEM -> isSystemInDarkTheme()
                 Settings.ThemeMode.LIGHT -> false
-                Settings.ThemeMode.DARK -> true
+                Settings.ThemeMode.DARK, Settings.ThemeMode.AMOLED -> true
             }
             // System bar icons follow the app theme, which may differ from the system's.
             DisposableEffect(dark) {
@@ -137,11 +168,31 @@ class MainActivity : ComponentActivity() {
                 enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
                 onDispose {}
             }
-            AppTheme(dark) {
+            AppTheme(dark, mode==Settings.ThemeMode.AMOLED) {
+                val batch by inbox
+                val current by preview
+                val text by note
+                if (batch.isNotEmpty()) AttachmentInbox(batch, incomingType, { inbox.value=emptyList() }) { chosen ->
+                    val type = incomingType
+                    inbox.value=emptyList()
+                    chosen.forEach { open(it, if(type==null) OpenOrigin.PICKER else OpenOrigin.INTENT, type) }
+                }
+                current?.let { (uri,title,image) -> androidx.compose.runtime.key(uri) {
+                    if(image) ImageStudio(uri,title){preview.value=null}
+                    else LibraryPreview(uri,title,privateMode){preview.value=null}
+                } }
+                text?.let { NoteDialog(it){note.value=null} }
+                openingProblem.value?.let { reason ->
+                    dev.offlineoffice.app.ui.AttachmentProblem(reason,{openingProblem.value=null}){
+                        openingProblem.value=null
+                        openDocuments.launch(DocumentKind.pickerMimeTypes + Attachment.types.keys + "image/*")
+                    }
+                }
                 AppRoot(
                     tabs = app.tabs,
+                    confirmedSave=confirmedSave.value,
                     settings = app.settings,
-                    onOpen = { openDocuments.launch(DocumentKind.pickerMimeTypes) },
+                    onOpen = { openDocuments.launch(DocumentKind.pickerMimeTypes + Attachment.types.keys + "image/*") },
                     onNewFile = ::launchNewFile,
                     onSaveAs = ::launchSaveAs,
                     onShare = ::share,
@@ -189,6 +240,7 @@ class MainActivity : ComponentActivity() {
             Toast.makeText(this, "Could not create ${file.name}", Toast.LENGTH_LONG).show()
             return
         }
+        confirmedSave.value++
         open(uri, OpenOrigin.PICKER, file.mimeType)
     }
 
@@ -279,20 +331,33 @@ class MainActivity : ComponentActivity() {
                     }
                 }
                 else -> return
-            }.filter { it.scheme == "content" && !it.authority.isNullOrBlank() }.distinct()
+            }.filter { it.scheme == "content" && !it.authority.isNullOrBlank() }
         }.getOrDefault(emptyList())
         if (uris.isEmpty()) {
+            if (intent.action == Intent.ACTION_SEND) {
+                val shared = runCatching { intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString() }.getOrNull()
+                if (!shared.isNullOrBlank()) { note.value = shared; return }
+            }
             Toast.makeText(this, "No readable attachment. Try Open file instead.", Toast.LENGTH_LONG).show()
             return
         }
-        uris.forEach { open(it, OpenOrigin.INTENT, intent.type) }
+        if (uris.size>1) {
+            incomingType=intent.type
+            inbox.value=uris
+        } else open(uris.first(),OpenOrigin.INTENT,intent.type)
     }
 
     private fun open(uri: Uri, origin: OpenOrigin, mimeHint: String?) {
         lifecycleScope.launch {
             app.ready.await()
-            runCatching { app.tabs.open(uri, origin, mimeHint) }
-                .onFailure { Toast.makeText(this@MainActivity, it.message ?: "Cannot open file", Toast.LENGTH_LONG).show() }
+            runCatching {
+                val meta=FileAccess(this@MainActivity).meta(uri,mimeHint)
+                val ext=meta.displayName.substringAfterLast('.', "").lowercase()
+                val image=ext in Attachment.images || (ext !in Attachment.previews && meta.mimeType?.startsWith("image/")==true && DocumentKind.detect(meta.displayName,null)==null)
+                if (image || ext in Attachment.previews) preview.value=Triple(uri,meta.displayName,image && ext !in Attachment.previews)
+                else app.tabs.open(uri, origin, mimeHint, meta)
+            }
+                .onFailure { openingProblem.value=dev.offlineoffice.app.doc.attachmentError(it) }
         }
     }
 

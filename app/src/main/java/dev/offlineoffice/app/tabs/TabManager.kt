@@ -76,6 +76,15 @@ class TabManager(
     private val scope: CoroutineScope,
 ) {
     private val mutex = Mutex()
+    private val savePrefs = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
+    private val fileLabels = context.getSharedPreferences("fileLabels", Context.MODE_PRIVATE)
+    private val privateTabs=context.getSharedPreferences("privateTabs",Context.MODE_PRIVATE)
+    private fun privateTab(id:String)=privateTabs.getBoolean(id,false)
+    private fun markPrivate(id:String){
+        if(savePrefs.getBoolean("privateMode",false)) privateTabs.edit().putBoolean(id,true).apply()
+    }
+    private val versions = dev.offlineoffice.app.data.VersionHistory(File(context.noBackupFilesDir, "versions"))
+
 
     /** Reads the document page preference independently of the app theme. */
     var darkPagesFor: (tabId: String) -> Boolean = { false }
@@ -123,11 +132,11 @@ class TabManager(
         active?.let(::activate)
     }
 
-    suspend fun open(uri: Uri, origin: OpenOrigin, mimeHint: String? = null): String? {
+    suspend fun open(uri: Uri, origin: OpenOrigin, mimeHint: String? = null, knownMeta: dev.offlineoffice.app.doc.DocumentMeta? = null): String? {
         val tabId = mutex.withLock {
             _tabs.value.firstOrNull { it.uri == uri.toString() }?.let { return@withLock it.id }
 
-            val meta = files.meta(uri, mimeHint)
+            val meta = knownMeta ?: files.meta(uri, mimeHint)
             val kind = DocumentKind.detect(meta.displayName, meta.mimeType ?: mimeHint)
                 ?: throw IllegalArgumentException("Unsupported file: ${meta.displayName}")
             val id = UUID.randomUUID().toString()
@@ -145,9 +154,10 @@ class TabManager(
                 openedAt = now, lastActiveAt = now,
                 sourceSize = meta.size, sourceModified = meta.lastModified,
             )
+            markPrivate(tab.id)
             db.tabs().upsert(tab)
             _tabs.update { it + tab }
-            db.recents().upsert(
+            if(!privateTab(tab.id)) db.recents().upsert(
                 RecentEntity(
                     pinned = db.recents().isPinned(tab.uri) == true,
                     uri = tab.uri, displayName = tab.displayName, kind = kind, mimeType = tab.mimeType,
@@ -155,7 +165,7 @@ class TabManager(
                 ),
             )
             freshCopies.add(id)
-            if (grant != GrantType.PERSISTED) keepRecentCopy(tab.uri, working)
+            if (!privateTab(id) && grant != GrantType.PERSISTED) keepRecentCopy(tab.uri, working)
             id
         }
         activate(tabId)
@@ -193,9 +203,10 @@ class TabManager(
                 position = (_tabs.value.maxOfOrNull { it.position } ?: -1) + 1,
                 openedAt = now, lastActiveAt = now,
             )
+            markPrivate(tab.id)
             db.tabs().upsert(tab)
             _tabs.update { it + tab }
-            db.recents().upsert(
+            if(!privateTab(tab.id)) db.recents().upsert(
                 RecentEntity(
                     pinned = db.recents().isPinned(tab.uri) == true,
                     uri = tab.uri, displayName = tab.displayName, kind = kind, mimeType = mimeType,
@@ -209,6 +220,14 @@ class TabManager(
     }
 
     /** Whether Libreon keeps its own copy of [uri] (a file opened from another app). */
+    internal suspend fun shareSaved(uri:String,target:File)=mutex.withLock {
+        withContext(Dispatchers.IO) {
+            val source=runCatching{context.contentResolver.openInputStream(Uri.parse(uri))}.getOrNull() ?: recentCopy(uri)?.inputStream() ?: throw IOException("Missing file")
+            source.use{input->target.outputStream().use{output->input.copyTo(output)}}
+            Unit
+        }
+    }
+
     fun hasRecentCopy(uri: String): Boolean = recentCopy(uri) != null
 
     private fun canRead(uri: Uri): Boolean =
@@ -275,8 +294,20 @@ class TabManager(
         }
     }
 
-    fun forgetRecent(uri: String) {
-        scope.launch { mutex.withLock { db.recents().delete(uri) } }
+    private fun forgetOrder(uri:String){
+        val prefs=context.getSharedPreferences("shelfOrder",0)
+        val old=prefs.getString("order",null)?:return
+        prefs.edit().putString("order",old.lines().filterNot{it==uri}.joinToString("\n")).apply()
+    }
+
+    fun forgetRecent(file: RecentEntity) {
+        scope.launch { mutex.withLock {
+            // A reopened or changed entry supersedes a deferred dismissal.
+            if (db.recents().all().first().none { it == file }) return@withLock
+            db.recents().delete(file.uri)
+            forgetOrder(file.uri)
+            fileLabels.edit().remove(file.uri).apply()
+        } }
     }
 
     private fun hasUnsavedChanges(tab: TabEntity): Boolean {
@@ -314,6 +345,8 @@ class TabManager(
                 removeFromOpenTabs(tab.id)
             }
             db.tabs().deleteClosedFor(uri)
+            forgetOrder(uri)
+            fileLabels.edit().remove(uri).apply()
             db.recents().delete(uri)
             withContext(Dispatchers.IO) { recentCopyDir(uri).deleteRecursively() }
             files.release(target.uri)
@@ -337,11 +370,11 @@ class TabManager(
             mutex.withLock {
                 val tab = _tabs.value.firstOrNull { it.id == id } ?: return@withLock
                 // Save-and-close must not discard edits typed while a provider was writing.
-                if (onlyIfClean && (tab.dirty || (_sessions.value[id] as? SessionState.Ready)?.session?.dirty?.value == true)) {
+                if (onlyIfClean && hasUnsavedChanges(tab)) {
                     return@withLock
                 }
                 unload(id)
-                if (tab.grant != GrantType.PERSISTED) tab.workingCopyPath?.let { keepRecentCopy(tab.uri, File(it)) }
+                if (!privateTab(id) && tab.grant != GrantType.PERSISTED) tab.workingCopyPath?.let { keepRecentCopy(tab.uri, File(it)) }
                 freshCopies.remove(id)
                 files.deleteWorkingDir(id)
                 File(recoveryRoot, id).deleteRecursively()
@@ -349,7 +382,10 @@ class TabManager(
                     closedAt = System.currentTimeMillis(), dirty = false, recoveryPath = null,
                     workingCopyPath = null, viewState = tab.viewState,
                 )
-                db.tabs().upsert(closed)
+                if(privateTab(id)){
+                    db.tabs().delete(id)
+                    privateTabs.edit().remove(id).apply()
+                }else db.tabs().upsert(closed)
                 db.tabs().trimClosed()
                 removeFromOpenTabs(id)
             }
@@ -357,7 +393,7 @@ class TabManager(
     }
 
     /** Closes every tab. The UI must confirm first if any is dirty. */
-    fun closeAll() = _tabs.value.map { it.id }.forEach(::close)
+    fun closeAll(onlyIfClean: Boolean = false) = _tabs.value.map { it.id }.forEach { close(it, onlyIfClean) }
 
     /** Closes every tab without keeping it, and forgets recent and recently closed files. */
     fun clearHome() {
@@ -372,6 +408,9 @@ class TabManager(
                 freshCopies.clear()
                 db.tabs().deleteClosed()
                 db.recents().clear()
+                fileLabels.edit().clear().apply()
+                privateTabs.edit().clear().apply()
+                context.getSharedPreferences("shelfOrder",0).edit().clear().apply()
                 withContext(Dispatchers.IO) { recentCopiesRoot.deleteRecursively() }
                 _tabs.value = emptyList()
                 _restored.value = emptySet()
@@ -418,6 +457,43 @@ class TabManager(
         writeBack(tab, Uri.parse(tab.uri), checkExternal = true)
     }
 
+    /** Null keeps the ordinary save/discard prompt, including for signed or restored files. */
+    suspend fun autoSaveOnClose(id: String): SaveResult? = mutex.withLock {
+        val tab = _tabs.value.firstOrNull { it.id == id } ?: return@withLock null
+        val session = (_sessions.value[id] as? SessionState.Ready)?.session ?: return@withLock null
+        if (tab.grant != GrantType.PERSISTED || id in _restored.value ||
+            DocumentKind.isImportOnly(tab.displayName) ||
+            (session as? dev.offlineoffice.app.session.SaveAdvice)?.prefersSaveAsNew == true ||
+            (session is PdfSession && session.marks.value.isNotEmpty())) return@withLock null
+        if (!hasUnsavedChanges(tab)) return@withLock SaveResult.Saved
+        val uri = Uri.parse(tab.uri)
+        val writable = withContext(Dispatchers.IO) {
+            runCatching {
+                context.contentResolver.persistedUriPermissions.any { it.uri == uri && it.isWritePermission }
+            }.getOrDefault(false)
+        }
+        if (!writable) return@withLock null
+        writeBack(tab, uri, checkExternal = true, automatic = true)
+    }
+
+    // Providers may omit timestamps or report a stale size. Only replace the exact
+    // bytes originally opened (or verified at the last successful save).
+    private suspend fun matchesSource(tab: TabEntity, uri: Uri): Boolean = withContext(Dispatchers.IO) {
+        val original = tab.workingCopyPath?.let(::File) ?: return@withContext false
+        val buffer = ByteArray(64 * 1024)
+        fun digest(input: java.io.InputStream): ByteArray {
+            val hash = MessageDigest.getInstance("SHA-256")
+            while (true) {
+                val count = input.read(buffer)
+                if (count < 0) return hash.digest()
+                hash.update(buffer, 0, count)
+            }
+        }
+        val expected = original.inputStream().use(::digest)
+        val current = context.contentResolver.openInputStream(uri)?.use(::digest)
+        current != null && expected.contentEquals(current)
+    }
+
     /** Saves to a new location chosen with ACTION_CREATE_DOCUMENT; the tab then points there. */
     suspend fun saveAs(id: String, target: Uri): SaveResult = mutex.withLock {
         val tab = _tabs.value.firstOrNull { it.id == id } ?: return@withLock SaveResult.Failed("No such tab")
@@ -428,7 +504,7 @@ class TabManager(
         val result = writeBack(tab, target, checkExternal = tab.uri == target.toString(), saveAs = true)
         if (result == SaveResult.Saved) {
             val current = currentTab(id)
-            db.recents().upsert(RecentEntity(
+            if(!privateTab(current.id)) db.recents().upsert(RecentEntity(
                 current.uri, current.displayName, current.kind, current.mimeType,
                 current.sourceSize, System.currentTimeMillis(), current.grant == GrantType.PERSISTED,
                 pinned = db.recents().isPinned(current.uri) == true,
@@ -569,7 +645,7 @@ class TabManager(
                 if (!dirty) return@collect
                 mutex.withLock {
                     val tab = _tabs.value.firstOrNull { it.id == id } ?: return@withLock
-                    if (!tab.dirty) updateTab(tab.copy(dirty = true))
+                    if (session.dirty.value && !tab.dirty) updateTab(tab.copy(dirty = true))
                 }
                 scheduleRecovery(id, session)
             }
@@ -581,7 +657,29 @@ class TabManager(
         recoveryJobs.remove(id)?.cancel()
         recoveryJobs[id] = scope.launch {
             delay(RECOVERY_DEBOUNCE_MS)
-            mutex.withLock { _tabs.value.firstOrNull { it.id == id }?.let { checkpoint(it, session) } }
+            var initial = true
+            var paused = false
+            while (true) {
+                if (!initial && !paused && session is TextSession && _activeId.value == id &&
+                    savePrefs.getBoolean("timedText", false) && session.dirty.value) {
+                    // TextSession compares edits made during the write with the staged snapshot.
+                    // For other engines only refresh a private recovery copy until explicit close.
+                    val result = autoSaveOnClose(id)
+                    if (result == SaveResult.Saved) return@launch
+                    paused = true
+                    if (result != null) {
+                        android.widget.Toast.makeText(context, "Auto-save paused. Review changes before saving.", android.widget.Toast.LENGTH_SHORT).show()
+                    }
+                }
+                mutex.withLock {
+                    val tab = _tabs.value.firstOrNull { it.id == id } ?: return@launch
+                    if ((_sessions.value[id] as? SessionState.Ready)?.session !== session ||
+                        (!tab.dirty && !session.dirty.value)) return@launch
+                    checkpoint(tab, session)
+                }
+                initial = false
+                delay(savePrefs.getInt("recoverySeconds", 60).coerceIn(30, 300) * 1000L)
+            }
         }
     }
 
@@ -652,7 +750,7 @@ class TabManager(
         }
     }
 
-    private suspend fun writeBack(tab: TabEntity, target: Uri, checkExternal: Boolean, saveAs: Boolean = false): SaveResult {
+    private suspend fun writeBack(tab: TabEntity, target: Uri, checkExternal: Boolean, saveAs: Boolean = false, automatic: Boolean = false): SaveResult {
         val session = (_sessions.value[tab.id] as? SessionState.Ready)?.session
             ?: return SaveResult.Failed("Document is not loaded")
         if (session is PdfSession && session.marks.value.isNotEmpty()) {
@@ -662,6 +760,20 @@ class TabManager(
         val temp = File(dir, "save.tmp")
         return try {
             session.writeTo(temp)
+            if (automatic && !matchesSource(tab, target)) return SaveResult.Conflict
+            if (!privateTab(tab.id) && tab.uri == target.toString() && savePrefs.getBoolean("versionHistory", false)) {
+                // Capture the provider's contents before an in-place save, including explicit overwrite.
+                // If protection fails, leave the original intact and allow Save As.
+                withContext(Dispatchers.IO) {
+                    try {
+                        val input = context.contentResolver.openInputStream(target)
+                            ?: throw IOException("Source unavailable")
+                        input.use { versions.record(tab.uri, DocumentKind.safeName(tab.displayName), it,savePrefs.getInt("keepVersions",5)) }
+                    } catch (error: Exception) {
+                        throw IOException("Could not keep a previous version. Use Save as or turn off version history.", error)
+                    }
+                }
+            }
             val written = files.safeWrite(
                 target, temp,
                 expectedSize = tab.sourceSize.takeIf { checkExternal },
@@ -678,7 +790,7 @@ class TabManager(
             val working = File(files.workingDir(tab.id), DocumentKind.safeName(name))
             withContext(Dispatchers.IO) { replaceCopy(temp, working) }
             // Save As changes only the new attachment's cached bytes and name.
-            if (grant == GrantType.TRANSIENT) keepRecentCopy(target.toString(), working)
+            if (!privateTab(tab.id) && grant == GrantType.TRANSIENT) keepRecentCopy(target.toString(), working)
             session.markSaved()
             updateTab(currentTab(tab.id).copy(
                 uri = target.toString(), displayName = name, grant = grant, workingCopyPath = working.path,

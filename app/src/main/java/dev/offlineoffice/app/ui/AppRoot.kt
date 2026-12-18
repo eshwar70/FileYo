@@ -41,7 +41,7 @@ import androidx.compose.material.icons.automirrored.outlined.Undo
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -103,6 +103,7 @@ import kotlinx.coroutines.launch
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AppRoot(
+    confirmedSave:Int,
     tabs: TabManager,
     settings: Settings,
     onOpen: () -> Unit,
@@ -120,25 +121,32 @@ fun AppRoot(
     val lightTabs by settings.lightTabs.collectAsState()
     val tabBar by settings.tabBar.collectAsState()
     val darkPages by settings.darkPages.collectAsState()
+    val hideUnused by settings.hideUnused.collectAsState()
     val wide = LocalConfiguration.current.screenWidthDp >= 600
     val scope = rememberCoroutineScope()
 
     var showHome by remember { mutableStateOf(false) }
     var showSwitcher by remember { mutableStateOf(false) }
     var exportTab by remember { mutableStateOf<TabEntity?>(null) }
+    var showTools by remember { mutableStateOf(false) }
+    if (showTools) ToolHub({showTools=false}, hideUnused)
     var showConvert by remember { mutableStateOf(false) }
-    ConvertFiles(tabs, showConvert, { showConvert = false }, onMessage)
+    var success by remember{mutableStateOf(0)}
+    LaunchedEffect(confirmedSave){if(confirmedSave>0)success++}
+    ConvertFiles(tabs, showConvert, { showConvert = false }, onMessage){success++}
     var showNewFile by remember { mutableStateOf(false) }
     var pageImagesFor by remember { mutableStateOf<PdfSession?>(null) }
     var showLicenses by remember { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(false) }
     var deleteTarget by remember { mutableStateOf<dev.offlineoffice.app.doc.DeleteTarget?>(null) }
     var deleting by remember { mutableStateOf(false) }
+    var closing by remember { mutableStateOf<TabEntity?>(null) }
     var confirmCloseAll by remember { mutableStateOf(false) }
     var confirmClearHome by remember { mutableStateOf(false) }
     var confirmDiscard by remember { mutableStateOf<TabEntity?>(null) }
     var confirmClose by remember { mutableStateOf<TabEntity?>(null) }
     var conflictTab by remember { mutableStateOf<TabEntity?>(null) }
+    var reviewTab by remember {mutableStateOf<TabEntity?>(null)}
     var saveAsNewTab by remember { mutableStateOf<TabEntity?>(null) }
     var wordCount by remember { mutableStateOf<WordCountRequest?>(null) }
 
@@ -160,11 +168,25 @@ fun AppRoot(
         tabs.activate(id)
     }
 
+    var saveError by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(saveError) {
+        if (saveError != null) {
+            kotlinx.coroutines.delay(5500)
+            saveError = null
+        }
+    }
+    var checked by remember{mutableStateOf(false)}
+    LaunchedEffect(success){if(success>0){checked=true;kotlinx.coroutines.delay(1050);checked=false}}
     fun handleSave(tab: TabEntity, result: SaveResult) = when (result) {
-        SaveResult.Saved -> onMessage("Saved ${tab.displayName}")
+        SaveResult.Saved -> {
+            saveError = null
+            success++
+            val location=android.net.Uri.parse(tab.uri).authority.orEmpty()
+            onMessage("Saved ${tab.displayName} · $location")
+        }
         SaveResult.NeedsSaveAs -> onSaveAs(tab.id, tab.displayName)
         SaveResult.Conflict -> conflictTab = tab
-        is SaveResult.Failed -> onMessage("Save failed: ${result.message}")
+        is SaveResult.Failed -> { saveError = "Save failed: ${result.message}" }
     }
 
     fun saveAdvice(tab: TabEntity) = ((sessions[tab.id] as? SessionState.Ready)?.session as? SaveAdvice)
@@ -189,9 +211,35 @@ fun AppRoot(
     }
 
     fun requestClose(tab: TabEntity) {
-        val pdf = (sessions[tab.id] as? SessionState.Ready)?.session as? PdfSession
-        if (pdf != null && pdf.marks.value.isNotEmpty()) onMessage("Tap Done or delete the pending annotation before closing.")
-        else if (tab.dirty || (sessions[tab.id] as? SessionState.Ready)?.session?.dirty?.value == true) confirmClose = tab else tabs.close(tab.id, onlyIfClean = true)
+        if (closing != null) return
+        val session = (sessions[tab.id] as? SessionState.Ready)?.session
+        when {
+            session is PdfSession && session.marks.value.isNotEmpty() ->
+                onMessage("Tap Done or delete the pending annotation before closing.")
+            !tab.dirty && session?.dirty?.value != true -> tabs.close(tab.id, onlyIfClean = true)
+            !settings.autoSave.value -> confirmClose = tab
+            else -> {
+                closing = tab
+                scope.launch {
+                    try {
+                        when (val result = tabs.autoSaveOnClose(tab.id)) {
+                            SaveResult.Saved -> {
+                                success++
+                                tabs.close(tab.id, onlyIfClean = true)
+                                onMessage("Saved ${tab.displayName}")
+                            }
+                            SaveResult.Conflict -> conflictTab = tab
+                            else -> {
+                                if (result is SaveResult.Failed) handleSave(tab, result)
+                                confirmClose = tab
+                            }
+                        }
+                    } finally {
+                        closing = null
+                    }
+                }
+            }
+        }
     }
 
     BackHandler(enabled = active != null && !fullScreen) {
@@ -203,6 +251,20 @@ fun AppRoot(
         }
     }
 
+    val activity=LocalView.current.context as? dev.offlineoffice.app.MainActivity
+    val shortcuts by androidx.compose.runtime.rememberUpdatedState<(Int)->Boolean>({code->
+        when(code){
+            android.view.KeyEvent.KEYCODE_COMMA->{showSettings=true;true}
+            android.view.KeyEvent.KEYCODE_O->{onOpen();true}
+            android.view.KeyEvent.KEYCODE_N->{showNewFile=true;true}
+            android.view.KeyEvent.KEYCODE_S->{active?.takeIf{it.dirty}?.let(::save);active!=null}
+            else->false
+        }
+    })
+    DisposableEffect(activity){
+        activity?.runShortcut={code->shortcuts(code)}
+        onDispose { activity?.runShortcut=null }
+    }
     Scaffold(
         topBar = {
             if (!fullScreen) Column {
@@ -242,16 +304,15 @@ fun AppRoot(
                                 )
                             }
                         }
-                        if (active == null) {
-                            IconButton(onClick = { showSettings = true }) { Icon(Icons.Outlined.Settings, "Settings") }
-                        }
                         if (tabList.isNotEmpty()) TabCountChip(count = tabList.size, onClick = { showSwitcher = true })
                         OverflowMenu(
+                            onTools = {showTools=true}, hideUnused = hideUnused,
                             hasActive = active != null,
                             onOpen = onOpen,
                             onNew = { showNewFile = true },
-                            onSaveAs = { active?.let { onSaveAs(it.id, it.displayName) } },
+                            onSaveAs = { active?.let { if(saveAdvice(it)!=null) saveAsNewTab=it else onSaveAs(it.id, it.displayName) } },
                             onClose = { active?.let(::requestClose) },
+                            onReview = { reviewTab=active },
                             onDelete = { active?.let { requestDelete(it.uri, it.displayName, it.sourceSize) } },
                             onWordCount = { active?.let { tab -> tools(tab)?.let { wordCount = WordCountRequest(tab.displayName, it) } } },
                             onShare = { asPdf -> active?.let { onShare(it.id, it.displayName, asPdf) } },
@@ -295,35 +356,59 @@ fun AppRoot(
             }
         },
     ) { padding ->
-        Box(Modifier.fillMaxSize().padding(padding).imePadding()) {
-            if (active == null) {
-                HomeScreen(tabs = tabs, onDelete = ::requestDelete, onConvert = { showConvert = true }, onCreate = onNewFile, onOpen = onOpen, onNew = { showNewFile = true }, onSelectTab = ::select, onMessage = onMessage)
-            } else {
-                Column(Modifier.fillMaxSize()) {
-                    if (active.id in restored) {
-                        RestoredBanner(
-                            onKeep = { tabs.dismissRestored(active.id) },
-                            onDiscard = { tabs.discardChanges(active.id) },
-                        )
-                    }
-                    when (val state = sessions[active.id]) {
-                        is SessionState.Ready -> {
-                            AppTheme(dark = darkPages && active.id !in lightTabs) {
-                                Surface(color = MaterialTheme.colorScheme.background) {
-                                    CompositionLocalProvider(LocalFullScreen provides fullScreen) {
-                                        DocumentHost(state.session, onSave = { if (active.dirty) save(active) }, onReload = { tabs.reload(active.id) })
+        Box(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).imePadding()) {
+            DocumentMotion(active, tabList.indexOfFirst { it.id == active?.id }) {
+                if (active == null) {
+                    HomeScreen(onTools = {showTools=true}, tabs = tabs, onDelete = ::requestDelete, onConvert = { showConvert = true }, onCreate = onNewFile, onOpen = onOpen, onNew = { showNewFile = true }, onSelectTab = ::select, onMessage = onMessage)
+                } else {
+                    Column(Modifier.fillMaxSize()) {
+                        if (active.id in restored) {
+                            RestoredBanner(
+                                onKeep = { tabs.dismissRestored(active.id) },
+                                onDiscard = { tabs.discardChanges(active.id) },
+                            )
+                        }
+                        when (val state = sessions[active.id]) {
+                            is SessionState.Ready -> {
+                                val darkPaper=darkPages && active.id !in lightTabs
+                                val keepChrome=LocalDarkTheme.current && active.kind.engine!=DocumentKind.Engine.TEXT
+                                AppTheme(dark = darkPaper || keepChrome) {
+                                    Surface(color = MaterialTheme.colorScheme.background) {
+                                        CompositionLocalProvider(LocalFullScreen provides fullScreen, LocalDarkTheme provides darkPaper) {
+                                            DocumentHost(state.session, onSave = { if (active.dirty) save(active) }, onReload = { tabs.reload(active.id) })
+                                        }
                                     }
                                 }
                             }
+                            is SessionState.Failed -> Box(Modifier.fillMaxSize().padding(16.dp), contentAlignment = Alignment.Center) {
+                                ErrorNotice("Could not open ${active.displayName}\n${state.message}")
+                            }
+                            else -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { LoadingShimmer() }
                         }
-                        is SessionState.Failed -> CenteredMessage("Could not open ${active.displayName}\n${state.message}")
-                        else -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
                     }
                 }
             }
         }
     }
 
+    saveError?.let { message ->
+        Popup(alignment = Alignment.TopCenter, onDismissRequest = { saveError = null },
+            properties = androidx.compose.ui.window.PopupProperties(focusable = false)) {
+            ErrorNotice(message, Modifier.padding(horizontal = 20.dp, vertical = 56.dp))
+        }
+    }
+    if(checked) androidx.compose.runtime.key(success) {
+        androidx.compose.ui.window.Popup(alignment=androidx.compose.ui.Alignment.TopCenter,
+            properties=androidx.compose.ui.window.PopupProperties(focusable=false)) {
+            Surface(modifier=Modifier.padding(top=52.dp), shape=MaterialTheme.shapes.extraLarge,shadowElevation=8.dp,
+                color=MaterialTheme.colorScheme.primaryContainer){
+                Row(Modifier.padding(horizontal=20.dp,vertical=12.dp),verticalAlignment=Alignment.CenterVertically){
+                    DrawCheck()
+                    Text("Saved",Modifier.padding(start=10.dp),color=MaterialTheme.colorScheme.onPrimaryContainer)
+                }
+            }
+        }
+    }
     if (fullScreen) {
         // A popup is its own window, so it stays above an Office page's surface.
         Popup(alignment = Alignment.TopEnd, offset = IntOffset(0, 0)) {
@@ -378,25 +463,54 @@ fun AppRoot(
         )
     }
     deleteTarget?.let { target ->
+        var remaining by remember(target){mutableStateOf(0)}
+        fun commitDelete(){
+            if(deleting || deleteTarget!=target)return
+            deleting=true
+            scope.launch {
+                try {
+                    val success=tabs.deleteFile(target)
+                    onMessage(if(success)"File deleted" else "Could not delete. Check for changes or use the Files app.")
+                } finally {
+                    deleting=false
+                    deleteTarget=null
+                }
+            }
+        }
+        val waiting=remaining>0
+        if(waiting) LaunchedEffect(target){
+            while(remaining>0){
+                kotlinx.coroutines.delay(1000)
+                if(deleteTarget!=target)return@LaunchedEffect
+                remaining--
+            }
+            commitDelete()
+        }
         AlertDialog(
-            onDismissRequest = { if (!deleting) deleteTarget = null },
-            title = { Text("Delete file?") },
-            text = { Text("Delete “${target.name}” from its storage location? This also closes the file and removes its history. This action may be permanent.") },
-            confirmButton = {
-                TextButton(enabled = !deleting, onClick = {
-                    deleting = true
-                    scope.launch {
-                        try {
-                            val success = tabs.deleteFile(target)
-                            onMessage(if (success) "File deleted" else "Could not delete. Check for changes or use the Files app.")
-                        } finally {
-                            deleting = false
-                            deleteTarget = null
-                        }
-                    }
-                }) { Text(if (deleting) "Deleting…" else "Delete file", color = MaterialTheme.colorScheme.error) }
+            onDismissRequest={if(!deleting)deleteTarget=null},
+            title={Text(if(waiting)"Deletion scheduled" else "Delete file?")},
+            text={Text(when{
+                waiting->"“${target.name}” will be permanently deleted in $remaining s. Undo to keep it."
+                deleting->"Deleting “${target.name}”…"
+                else->"Delete “${target.name}” from its storage location? This closes the file and removes its history. FileYo cannot restore it after deletion."
+            })},
+            confirmButton={
+                if(waiting) TextButton(onClick={deleteTarget=null}){Text("Undo")}
+                else TextButton(enabled=!deleting,onClick={
+                    // Only our own Downloads entries get a deferred commit.
+                    // TabManager rechecks current metadata and unsaved edits at commit.
+                    if(target.document)commitDelete() else remaining=5
+                }){Text(if(deleting)"Deleting…" else "Delete file",color=MaterialTheme.colorScheme.error)}
             },
-            dismissButton = { TextButton(enabled = !deleting, onClick = { deleteTarget = null }) { Text("Cancel") } },
+            dismissButton={if(!waiting)TextButton(enabled=!deleting,onClick={deleteTarget=null}){Text("Cancel")}},
+        )
+    }
+    closing?.let { tab ->
+        AlertDialog(
+            onDismissRequest = {},
+            title = { Text("Saving ${tab.displayName}…") },
+            text = { androidx.compose.material3.LinearProgressIndicator() },
+            confirmButton = {},
         )
     }
     confirmClose?.let { tab ->
@@ -412,7 +526,7 @@ fun AppRoot(
                     } else {
                         scope.launch {
                             val result = tabs.save(tab.id)
-                            if (result == SaveResult.Saved) tabs.close(tab.id, onlyIfClean = true) else handleSave(tab, result)
+                            if (result == SaveResult.Saved) {success++;tabs.close(tab.id, onlyIfClean = true)} else handleSave(tab, result)
                         }
                     }
                 }) { Text("Save") }
@@ -441,9 +555,16 @@ fun AppRoot(
             },
         )
     }
+    reviewTab?.let { tab ->
+        ReviewDraft(tab,tabs,{reviewTab=null}){
+            reviewTab=null
+            if(saveAdvice(tab)!=null)saveAsNewTab=tab else onSaveAs(tab.id,tab.displayName)
+        }
+    }
     saveAsNewTab?.let { tab ->
         val suggested = saveAdvice(tab)?.suggestedSaveName(tab.displayName) ?: tab.displayName
         SaveAsNewDialog(
+            allowOverwrite = ((sessions[tab.id] as? SessionState.Ready)?.session as? PdfSession)?.passwordProtected != true,
             displayName = tab.displayName,
             suggestedName = suggested,
             onSaveAsNew = { saveAsNewTab = null; onSaveAs(tab.id, suggested) },
@@ -464,16 +585,22 @@ fun AppRoot(
         )
     }
     if (confirmCloseAll) {
-        val unsaved = tabList.count { it.dirty }
+        val protect = settings.autoSave.value
+        val unsaved = tabList.count { tab ->
+            val session = (sessions[tab.id] as? SessionState.Ready)?.session
+            tab.dirty || session?.dirty?.value == true || (session is PdfSession && session.marks.value.isNotEmpty())
+        }
         ConfirmDialog(
             title = "Close all tabs?",
-            text = if (unsaved > 0) {
+            text = if (protect && unsaved > 0) {
+                "Only saved tabs will close. Close each edited tab individually to auto-save it."
+            } else if (unsaved > 0) {
                 "$unsaved ${if (unsaved == 1) "tab has" else "tabs have"} unsaved changes, which will be lost."
             } else {
                 "All ${tabList.size} open documents will be closed. You can reopen them from Closed."
             },
-            confirm = "Close all",
-            onConfirm = { confirmCloseAll = false; showHome = false; tabs.closeAll() },
+            confirm = if (protect && unsaved > 0) "Close saved tabs" else "Close all",
+            onConfirm = { confirmCloseAll = false; showHome = false; tabs.closeAll(onlyIfClean = protect) },
             onDismiss = { confirmCloseAll = false },
         )
     }
@@ -498,11 +625,13 @@ private fun TabCountChip(count: Int, onClick: () -> Unit) {
 
 @Composable
 private fun OverflowMenu(
+    onTools: () -> Unit, hideUnused: Boolean,
     hasActive: Boolean,
     onOpen: () -> Unit,
     onNew: () -> Unit,
     onSaveAs: () -> Unit,
     onClose: () -> Unit,
+    onReview: () -> Unit,
     onDelete: () -> Unit,
     onWordCount: () -> Unit,
     onShare: (asPdf: Boolean) -> Unit,
@@ -525,7 +654,10 @@ private fun OverflowMenu(
     var expanded by remember { mutableStateOf(false) }
     Box {
         IconButton(onClick = { expanded = true }) { Icon(Icons.Outlined.MoreVert, "More") }
+        var showAll by remember(expanded) { mutableStateOf(false) }
         DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            DropdownMenuItem(text = { Text("Document tools") }, onClick = { expanded = false; onTools() })
+            if(hideUnused && !showAll) DropdownMenuItem(text={Text("Show all actions")},onClick={showAll=true})
             DropdownMenuItem(
                 text = { Text("Open…") },
                 leadingIcon = { Icon(Icons.Outlined.FolderOpen, null) },
@@ -537,6 +669,7 @@ private fun OverflowMenu(
                 onClick = { expanded = false; onNew() },
             )
             if (hasActive) {
+                DropdownMenuItem(text={Text("Review before saving")},onClick={expanded=false;onReview()})
                 DropdownMenuItem(
                     text = { Text("Save as…") },
                     leadingIcon = { Icon(Icons.Outlined.SaveAs, null) },
@@ -547,14 +680,14 @@ private fun OverflowMenu(
                     leadingIcon = { Icon(Icons.Outlined.Share, null) },
                     onClick = { expanded = false; onShare(false) },
                 )
-                onPrint?.let { printDocument ->
+                if(!hideUnused || showAll) onPrint?.let { printDocument ->
                     DropdownMenuItem(
                         text = { Text("Print…") },
                         leadingIcon = { Icon(Icons.Outlined.Print, null) },
                         onClick = { expanded = false; printDocument() },
                     )
                 }
-                onPageImages?.let { images ->
+                if(!hideUnused || showAll) onPageImages?.let { images ->
                     DropdownMenuItem(
                         text = { Text("Save pages as images") },
                         leadingIcon = { Icon(Icons.Outlined.Image, null) },
@@ -578,7 +711,7 @@ private fun OverflowMenu(
                     leadingIcon = { Icon(Icons.Outlined.Fullscreen, null) },
                     onClick = { expanded = false; onFullScreen() },
                 )
-                DropdownMenuItem(
+                if(!hideUnused || showAll) DropdownMenuItem(
                     text = { Text("Word count") },
                     leadingIcon = { Icon(Icons.Outlined.Numbers, null) },
                     onClick = { expanded = false; onWordCount() },

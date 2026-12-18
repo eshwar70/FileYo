@@ -1,0 +1,134 @@
+# FileYo 3.1.1 build 28
+
+Seven Android API 35 Robolectric appearance tests passed. The appearance test selects Light → Dark → Light → AMOLED → Auto. Each step checks persisted state and samples the old and new palette simultaneously at different distances from the tap. The physical phone was unavailable. The rest of the suite below is historical coverage for build 27.
+
+~~~
+PASS signing, package, size, offline permissions, launcher and intent coverage
+FileYo-3.1.1-arm64-v8a.apk: 19 ELF libraries, 5243 assets, 92,212,435 bytes
+FileYo-3.1.1-r3-arm64-v8a.apk: 19 ELF libraries, 5243 assets, 92,323,027 bytes
+07fff2e6bf3c68560c7cee9226636bdc73086bd0e19e9d016c8e74f1ba212ec2  FileYo-3.1.1-r3-arm64-v8a.apk
+PASS all APK archive checks and complete decompressed engine SHA-256
+PASS identical SHA-256 9cfc966a817ff6cd801f36551b64daee541550397121c284130b8704bb7f84a9 assets/office-engine.xz
+PASS identical SHA-256 1b1da2fbcc13f2b0c4a4b1eb73350b8017f960aa99e046d1ea6f31469368df45 lib/arm64-v8a/libfileyoxz.so
+PASS all native libraries, offline assets excluding ART profiles, ZIP and ELF alignment
+../../outputs/FileYo-3.1.1-arm64-v8a.apk: 50 bridge methods, 5 runtime JS annotations, 4 public provider constructors
+../../outputs/FileYo-3.1.1-r3-arm64-v8a.apk: 50 bridge methods, 5 runtime JS annotations, 4 public provider constructors
+PASS bridge signatures, provider constructors, no scanner classes
+~~~
+
+# FileYo 3.1.1 build 27 · ARM64 verification
+
+The installer targets 64-bit ARM Android 12 and later. The size limit applies to the signed download. Allow additional free space on first use for the unpacked Office engine, caches and working copies.
+
+## What was checked
+
+* The fixture checks opened the four bundled blank documents and four example templates. Independent host readers compared previously edited DOCX, XLSX, PPTX and PDF fixtures against known expectations. These file checks do not exercise the APK on a device.
+* An independent workbook reader checked the edited row fixture. Separate PDF tests exercised text handling and redaction safeguards. Verify any sensitive redaction independently before sending a document.
+* FileYo processes documents locally. For an offline workflow select local folders. Android file providers can have their own network requirements.
+* Use the accompanying coverage workbook for feature limits. It distinguishes implemented features, partial support and pending checks. The UI tests below use simulated Android with Robolectric. They cannot establish smooth frame rates, display color accuracy or Office native execution on Samsung hardware.
+
+## Still to verify
+
+This VM had no connected Galaxy or usable hardware-accelerated Android emulator. Installation, upgrades, hardware rendering, physical keyboard and external screens, cold starts, real storage consumption, native editing round trips, recovery and provider behavior on the phone still require device testing. The local test prompt limits testing to disposable fixtures.
+
+Only Latin OCR is included. Exact typography and automatic layout recovery for arbitrary scans are unavailable. Some specialized formats provide metadata or limited previews. Compare before saving, OCR cleanup, password handling, presentation layout and manual sync have the limits listed in the workbook.
+
+## UI and native PDF caveats
+
+Several Compose tests initially failed when run sequentially in the same Robolectric process. The checks for overflow and appearance, conversion gestures and verified saves passed in isolated processes. The suite now isolates those tests by class. Save verification uses a generated DOCX table and XLSX output, with cancellation, stale readback and success checked separately. The carousel test covers horizontal swiping, Next and Back, side taps, vertical motion and dispatch. Simulated frame intervals change during the editor transition. These checks cannot measure the device refresh rate, dropped frames or screen quality.
+
+A separate native PDF test failed twice. Android 15 Robolectric reported “document is closed!” from android.graphics.pdf.PdfDocument.startPage on a freshly constructed document. This check is available in checks/extra/NativePdfTest.kt. The native PDF export path remains unverified. On the phone, convert plain text and a Markdown table to PDF and reopen both. Verify page content, margins and page breaks before relying on the export. Do the same with an image PDF.
+
+The carousel colors were checked mathematically at all 42 gradient endpoints. The checks below give the lowest value per output type for the intended primary foreground. Preview screenshots use simulated Android rendering and can differ in blur and elevation on a phone.
+## Release checks
+
+~~~
+PASS signing, package, size, offline permissions, launcher and intent coverage
+FileYo-3.1.1-arm64-v8a.apk: 19 ELF libraries, 5243 assets, 92,212,435 bytes
+FileYo-3.1.1-r2-arm64-v8a.apk: 19 ELF libraries, 5243 assets, 92,323,027 bytes
+c39377feddee22c5467d46e7f45eb07f417b06328e14eeb1177960d3b4fdcfd6  FileYo-3.1.1-r2-arm64-v8a.apk
+PASS all APK archive checks and complete decompressed engine SHA-256
+PASS identical SHA-256 9cfc966a817ff6cd801f36551b64daee541550397121c284130b8704bb7f84a9 assets/office-engine.xz
+PASS identical SHA-256 1b1da2fbcc13f2b0c4a4b1eb73350b8017f960aa99e046d1ea6f31469368df45 lib/arm64-v8a/libfileyoxz.so
+PASS all native libraries, offline assets excluding ART profiles, ZIP and ELF alignment
+../../outputs/FileYo-3.1.1-arm64-v8a.apk: 50 bridge methods, 5 runtime JS annotations, 4 public provider constructors
+../../outputs/FileYo-3.1.1-r2-arm64-v8a.apk: 50 bridge methods, 5 runtime JS annotations, 4 public provider constructors
+PASS bridge signatures, provider constructors, no scanner classes
+~~~
+
+## Automated tests
+
+~~~
+5 dev.offlineoffice.app.data.VersionHistoryTest
+7 dev.offlineoffice.app.doc.AttachmentExtraTest
+5 dev.offlineoffice.app.doc.AttachmentTest
+6 dev.offlineoffice.app.doc.DocumentRoutingTest
+5 dev.offlineoffice.app.doc.ImportOptionsTest
+2 dev.offlineoffice.app.doc.LetterMergeTest
+4 dev.offlineoffice.app.doc.LibraryReadTest
+2 dev.offlineoffice.app.doc.PhotoLayoutTest
+1 dev.offlineoffice.app.doc.SearchIndexTest
+3 dev.offlineoffice.app.doc.VerifiedWriteTest
+3 dev.offlineoffice.app.doc.WordTablesTest
+2 dev.offlineoffice.app.doc.WordTextTest
+3 dev.offlineoffice.app.doc.WorkbookExportTest
+7 dev.offlineoffice.app.session.MarkGeometryTest
+5 dev.offlineoffice.app.session.ScanPixelsTest
+2 dev.offlineoffice.app.session.SignatureMarkerTest
+4 dev.offlineoffice.app.session.WriterWordCountTest
+5 dev.offlineoffice.app.text.CsvParserTest
+4 dev.offlineoffice.app.text.ExcerptTest
+7 dev.offlineoffice.app.text.LargeFileTest
+15 dev.offlineoffice.app.text.TextCodecTest
+9 dev.offlineoffice.app.text.WordCounterTest
+2 dev.offlineoffice.app.ui.GroupTest
+5 dev.offlineoffice.app.ui.MotionTest
+4 dev.offlineoffice.app.ui.PageRangesTest
+3 dev.offlineoffice.app.ui.PdfBookmarksTest
+4 dev.offlineoffice.app.ui.VisualDiffTest
+6 dev.offlineoffice.app.ui.viewers.pdf.CompactPdfTest
+3 dev.offlineoffice.app.ui.viewers.pdf.ExactImagesTest
+2 dev.offlineoffice.app.ui.viewers.pdf.FormReviewTest
+9 dev.offlineoffice.app.ui.viewers.pdf.PdfLayoutMathTest
+5 dev.offlineoffice.app.ui.viewers.pdf.PdfPicturesTest
+4 dev.offlineoffice.app.ui.viewers.pdf.PdfTextTest
+3 dev.offlineoffice.app.ui.viewers.pdf.RedactionTest
+5 dev.offlineoffice.app.ui.viewers.pdf.SignatureInkTest
+5 dev.offlineoffice.office.EngineCacheTest
+20 dev.offlineoffice.office.EngineMessagesTest
+6 dev.offlineoffice.office.FakeSocketTest
+5 dev.offlineoffice.office.OfficeActionTest
+2 dev.offlineoffice.office.OfficeExportTest
+3 dev.offlineoffice.office.OfficeExtrasTest
+202 unit tests passed
+31 simulated Android checks passed via JUnitCore with a fresh JVM per class
+6 AmoledHomeTest
+1 AppearanceHomeTest
+5 AutoSaveHomeTest
+1 CarouselHomeTest
+1 ConvertHomeTest
+1 EditorFrameHomeTest
+3 HomeTest
+1 MotionHomeTest
+3 PreferencesHomeTest
+1 RoutesHomeTest
+1 SaveFeedbackHomeTest
+7 ToolsHomeTest
+Destination.PDF minimum foreground contrast 7.93:1
+Destination.EXCEL minimum foreground contrast 7.73:1
+Destination.WORD minimum foreground contrast 7.97:1
+Destination.TEXT minimum foreground contrast 8.53:1
+Destination.SLIDES minimum foreground contrast 8.69:1
+Destination.CSV minimum foreground contrast 7.37:1
+Destination.JSON minimum foreground contrast 7.70:1
+PASS 72 direct Material icon references
+PASS blank.docx
+PASS blank.xlsx
+PASS blank.pptx
+PASS blank.pdf
+PASS meeting.docx
+PASS budget.xlsx
+PASS project.pptx
+PASS planner.pdf
+PASS all four edits reopened
+~~~

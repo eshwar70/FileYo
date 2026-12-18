@@ -420,6 +420,11 @@ private fun ReadOnlyBadge(mode: Mode) {
 @Composable
 private fun MoreMenu(session: TextSession, canGoToLine: Boolean, onGoToLine: () -> Unit, onEncoding: () -> Unit) {
     var open by remember { mutableStateOf(false) }
+    var inspect by remember { mutableStateOf<Boolean?>(null) }
+    inspect?.let { tree->
+        dev.offlineoffice.app.ui.viewers.text.TextInspect(session.state.text.toString(),tree){inspect=null}
+    }
+    dev.offlineoffice.app.ui.viewers.text.TextExports(session) { word, excerpt ->
     Box {
         IconButton(onClick = { open = true }) { Icon(Icons.Outlined.MoreVert, "Text options") }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
@@ -446,11 +451,24 @@ private fun MoreMenu(session: TextSession, canGoToLine: Boolean, onGoToLine: () 
                     stateDescription = if (session.monospace) "On" else "Off"
                 },
             )
+            if (session.mode == Mode.Editable) {
+                DropdownMenuItem(
+                    text = { Text("Line numbers") },
+                    trailingIcon = { if (session.showLineNumbers) Icon(Icons.Outlined.Check, null) },
+                    onClick = { open = false; session.showLineNumbers = !session.showLineNumbers },
+                )
+                DropdownMenuItem(text={Text("Show whitespace")},onClick={open=false;inspect=false})
+                if(session.isJson)DropdownMenuItem(text={Text("Browse JSON tree")},onClick={open=false;inspect=true})
+                DropdownMenuItem(text = { Text("Export text to Word…") }, onClick = { open = false; word() })
+            } else if (session.index != null) {
+                DropdownMenuItem(text = { Text("Save lines as editable text…") }, onClick = { open = false; excerpt() })
+            }
             DropdownMenuItem(text = { Text("Encoding and line endings…") }, onClick = { open = false; onEncoding() })
             if ((session.mode as? Mode.ReadOnly)?.window.let { it == TextSession.Window.HEAD || it == TextSession.Window.TAIL }) {
                 DropdownMenuItem(text = { Text("Choose beginning or end…") }, onClick = { open = false; session.closeWindow() })
             }
         }
+    }
     }
 }
 

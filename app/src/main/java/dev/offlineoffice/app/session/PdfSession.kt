@@ -44,6 +44,15 @@ class PdfSession(override val tabId: String) : DocumentSession, SaveAdvice, Docu
 
     /** The file's name, for things made from it (such as page images). */
     var documentName: String = "Document"
+    internal var originalImages: File?=null
+        private set
+    var sourceBytes: Long = 0
+        private set
+    var possibleSignature: Boolean = false
+        private set
+    var restrictionHint:String?=null
+        private set
+    val passwordProtected get() = password != null || restrictionHint!=null
 
     private val _dirty = MutableStateFlow(false)
     override val dirty: StateFlow<Boolean> = _dirty.asStateFlow()
@@ -116,6 +125,10 @@ class PdfSession(override val tabId: String) : DocumentSession, SaveAdvice, Docu
         undoDir = File(file.parentFile, ".pdf-undo-$tabId").apply { deleteRecursively() }
         val snapshot = File(file.parentFile, ".pdf-open-${System.nanoTime()}.pdf")
         file.copyTo(snapshot, overwrite = true)
+        sourceBytes = snapshot.length()
+        restrictionHint=runCatching{restrictions(snapshot)}.getOrNull()
+        originalImages=file
+        possibleSignature = snapshot.inputStream().use(::signatureMarker)
         incrementalSafe = PdfXref.endsWithClassicXref(snapshot)
         viewState?.let {
             val json = JSONObject(it)
@@ -533,11 +546,11 @@ class PdfSession(override val tabId: String) : DocumentSession, SaveAdvice, Docu
         _signed.value = false
     }
 
-    override val prefersSaveAsNew: Boolean get() = _signed.value
+    override val prefersSaveAsNew: Boolean get() = _signed.value || possibleSignature || passwordProtected
 
     override fun suggestedSaveName(displayName: String): String {
         val base = displayName.removeSuffix(".pdf").removeSuffix(".PDF").trimEnd().removeSuffix(" (signed)")
-        return "$base (signed).pdf"
+        return if (possibleSignature || passwordProtected) "$base (copy).pdf" else "$base (signed).pdf"
     }
 
     override suspend fun close() {

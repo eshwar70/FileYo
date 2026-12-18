@@ -74,3 +74,14 @@ object CsvParser {
         return best
     }
 }
+
+/** Keep any one paragraph below the Android layout limit without splitting surrogate pairs. */
+internal fun cellParts(value: String): List<String> = buildList {
+    var from = 0
+    while (from < value.length) {
+        var end = minOf(value.length, from + 4096)
+        if (end < value.length && value[end - 1].isHighSurrogate()) end--
+        add(value.substring(from, end))
+        from = end
+    }
+}

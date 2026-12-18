@@ -153,12 +153,7 @@ fun PagesSheet(session: PdfSession, current: Int, onPick: (Int) -> Unit, onDismi
         busy = true
         scope.launch {
             val result = runCatching {
-                // Close on the opening dispatcher even if the UI scope is cancelled in transit.
-                withContext(Dispatchers.IO) {
-                    context.contentResolver.openFileDescriptor(uri, "r")?.use { source ->
-                        withContext(Dispatchers.Main.immediate) { session.insertPdf(source, at) }
-                    } ?: false
-                }
+                withContext(Dispatchers.IO) { context.contentResolver.openFileDescriptor(uri, "r") }!!.use { session.insertPdf(it, at) }
             }
             busy = false
             onMessage(

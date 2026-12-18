@@ -7,7 +7,9 @@ android {
     namespace = "dev.offlineoffice.office"
     compileSdk = 36
 
+    buildFeatures { buildConfig = true }
     defaultConfig {
+        buildConfigField("boolean", "PACKED_OFFICE", providers.gradleProperty("packedOffice").isPresent.toString())
         minSdk = 31
         consumerProguardFiles("consumer-rules.pro")
     }

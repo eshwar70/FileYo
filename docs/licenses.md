@@ -1,12 +1,8 @@
-# FileYo dependencies
+# Folio dependencies
 
-FileYo is a modified build of Libreon under [GPL-3.0-or-later](../LICENSE). The component list below is adapted from Libreon. The engine notices are also bundled with this source package in [licenses](../licenses) and in the app assets.
-
-See the [additional notices](notices/NOTICE.md).
+Folio is a modified build of Libreon under [GPL-3.0-or-later](../LICENSE). The component list below is adapted from Libreon. The engine notices are also bundled with this source package in [licenses](../licenses) and in the app assets.
 
 ## Runtime
-
-The scanner uses Google ML Kit Text Recognition 16.0.1 under [Google’s terms](https://developers.google.com/ml-kit/terms). The SDK is fetched at build time.
 
 | Library | Use | License | Notes |
 |---|---|---|---|

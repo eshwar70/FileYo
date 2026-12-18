@@ -81,6 +81,7 @@ class TextSession(override val tabId: String, override val kind: DocumentKind) :
     /** Some bytes were not valid in the detected charset and were replaced on decode. */
     var lossy: Boolean by mutableStateOf(false)
         private set
+    var showLineNumbers: Boolean by mutableStateOf(false)
     var wrap: Boolean by mutableStateOf(true)
     var monospace: Boolean by mutableStateOf(true)
     var pane: Pane by mutableStateOf(Pane.TEXT)
@@ -126,6 +127,7 @@ class TextSession(override val tabId: String, override val kind: DocumentKind) :
         val size = withContext(Dispatchers.IO) { file.length() }
         withContext(Dispatchers.Main.immediate) {
             json?.let {
+                showLineNumbers = it.optBoolean("numbers", false)
                 wrap = it.optBoolean("wrap", wrap)
                 monospace = it.optBoolean("mono", monospace)
                 pane = runCatching { Pane.valueOf(it.optString("pane")) }.getOrDefault(Pane.TEXT)
@@ -333,6 +335,7 @@ class TextSession(override val tabId: String, override val kind: DocumentKind) :
         .put("charset", format.charset)
         .put("bom", format.bom)
         .put("eol", format.lineEnding.name)
+        .put("numbers", showLineNumbers)
         .put("wrap", wrap)
         .put("mono", monospace)
         .put("pane", pane.name)

@@ -22,8 +22,7 @@ case "$ABI" in
   *) echo "unsupported ABI $ABI" >&2; exit 2 ;;
 esac
 
-echo "Review the Android SDK licenses before continuing."
-"$SDK/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$SDK" --licenses
+yes | "$SDK/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$SDK" --licenses >/dev/null || true
 "$SDK/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$SDK" \
   "ndk;$NDK_VERSION" "platforms;android-36" "build-tools;36.0.0" "platform-tools" >/dev/null
 

@@ -42,9 +42,19 @@ class FileAccess(private val context: Context) {
                 }
             }
         }
+        val rawName = name?.takeIf { it.isNotBlank() } ?: uri.lastPathSegment?.substringAfterLast('/').orEmpty()
+        val provider = runCatching { resolver.getType(uri) }.getOrNull()
+        val suffix = rawName.substringAfterLast('.', "").lowercase()
+        val label = provider?.substringBefore(';')?.lowercase()
+        val inferred = when {
+            DocumentKind.detect(rawName,null) != null || suffix in Attachment.images || suffix in Attachment.previews -> null
+            label in Attachment.types && label != "application/zip" -> Attachment.types[label]
+            label?.startsWith("image/") == true || DocumentKind.detect(null,label) != null -> null
+            else -> runCatching { resolver.openInputStream(uri)?.use { Attachment.probe(it) } }.getOrNull()
+                ?: Attachment.types[label]
+        }
         val (displayName, type) = DocumentKind.resolve(
-            name?.takeIf { it.isNotBlank() } ?: uri.lastPathSegment?.substringAfterLast('/').orEmpty(),
-            runCatching { resolver.getType(uri) }.getOrNull(),
+            if (inferred == null) rawName else "$rawName.$inferred", provider,
             mimeHint,
         )
         DocumentMeta(displayName, type, size, lastModified(uri))
@@ -111,6 +121,7 @@ class FileAccess(private val context: Context) {
         try {
             val stream = resolver.openInputStream(uri) ?: throw IOException("Cannot read $displayName")
             stream.use { input -> FileOutputStream(staged).use { input.copyTo(it) } }
+            checkAttachment(staged,displayName)
             if (!staged.renameTo(target)) throw IOException("Cannot store $displayName")
             target
         } finally {

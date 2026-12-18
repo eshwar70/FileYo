@@ -85,6 +85,7 @@ fun SignatureSheet(onDismiss: () -> Unit, onPick: (Bitmap, initials: Boolean) ->
         Surface(shape = MaterialTheme.shapes.large, modifier = Modifier.widthIn(max = 560.dp)) {
             Column(Modifier.padding(16.dp)) {
                 Text("Signatures", style = MaterialTheme.typography.titleLarge)
+                Text("Drawn and imported signatures are visual marks. They do not certify the PDF or verify identity.",style=MaterialTheme.typography.bodySmall)
                 Spacer(Modifier.height(8.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilterChip(selected = !initials, onClick = { initials = false }, label = { Text("Signature") })

@@ -35,6 +35,11 @@ internal object OfficeEngine {
     /** Loads the native code and unpacks the engine's runtime files after each app update. */
     suspend fun prepare(context: Context) = prepareLock.withLock {
         if (prepared) return@withLock
+        if (BuildConfig.PACKED_OFFICE) {
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                PackedOffice.prepare(context.applicationContext)
+            }
+        }
         call {
             val app = context.applicationContext
             val info = app.packageManager.getPackageInfo(app.packageName, 0)
@@ -46,7 +51,11 @@ internal object OfficeEngine {
                 stampFile.writeText(stamp)
                 Log.i(TAG, "unpacked engine files in ${System.currentTimeMillis() - started} ms")
             }
-            System.loadLibrary("androidapp")
+            try {
+                System.loadLibrary("androidapp")
+            } catch (error: UnsatisfiedLinkError) {
+                throw IOException("Could not start the Office editor. Please reload.", error)
+            }
         }
         prepared = true
     }

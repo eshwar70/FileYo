@@ -36,7 +36,7 @@ private fun PdfSession.scanWidth(index: Int): Int {
 }
 
 // Recognition is read-only. Keep the original page until a specific edit is committed.
-suspend fun PdfSession.scanWords(index: Int, native: List<PdfTextRun>): List<PdfTextRun> = scannerLock.withLock {
+suspend fun PdfSession.scanWords(index: Int, native: List<PdfTextRun>, review:(PdfTextRun,Float)->Unit={_,_->}): List<PdfTextRun> = scannerLock.withLock {
     if (!scanSource(index,true) || scanWidth(index)<32) return@withLock emptyList()
     val image = renderScan(index, scanWidth(index))
     try {
@@ -50,12 +50,12 @@ suspend fun PdfSession.scanWords(index: Int, native: List<PdfTextRun>): List<Pdf
                 val rect = PageRect(b.left*sx,b.top*sy,b.right*sx,b.bottom*sy)
                 if (native.any { val r=it.rect; r.left<rect.right && r.right>rect.left && r.top<rect.bottom && r.bottom>rect.top })
                     return@mapIndexedNotNull null
-                PdfTextRun(index,-1-i,rect,400,false,element.text)
+                PdfTextRun(index,-1-i,rect,400,false,element.text).also{review(it,element.confidence)}
             }
     } finally { image.recycle() }
 }
 
-suspend fun PdfSession.changeWord(run: PdfTextRun, value: String, before: Int): Boolean = scannerLock.withLock {
+suspend fun PdfSession.changeWord(run: PdfTextRun, value: String, before: Int, fit: ScanFit = ScanFit()): Boolean = scannerLock.withLock {
     if (before != revision.value || run.id >= 0 || value.length > 2048) return@withLock false
     val size = pageSizes[run.page]
     val width = scanWidth(run.page)
@@ -71,10 +71,13 @@ suspend fun PdfSession.changeWord(run: PdfTextRun, value: String, before: Int): 
     try {
         val data = IntArray(w*h)
         patch.getPixels(data,0,w,x,y,w,h)
+        val original=data.copyOf()
         val ink = ScanPixels.clean(data,w,h,0,0,w,h)
+        preserveRules(original,data,w,h)
         if (ink[4]<=ink[2] || ink[5]<=ink[3]) return@withLock false
         val box = floatArrayOf((x+ink[2])*sx,(y+ink[3])*sy,(x+ink[4])*sx,(y+ink[5])*sy,ink[1].toFloat(),
             x*sx,y*sy,(x+w)*sx,(y+h)*sy)
+        fit.fit(box)
         val cleaned = Bitmap.createBitmap(w,h,Bitmap.Config.ARGB_8888)
         try {
             cleaned.setPixels(data,0,w,0,0,w,h)

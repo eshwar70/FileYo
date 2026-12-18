@@ -89,6 +89,41 @@ class LineIndex private constructor(
         return lines
     }
 
+    /** A bounded, lossless excerpt, with the original line endings. Unlike readBlock this
+     * never truncates long lines or silently replaces malformed code units. One-based rows. */
+    fun excerpt(first: Int, last: Int): String {
+        require(first in 1..lineCount && last in first..lineCount)
+        val block = (first - 1) / BLOCK
+        val from = blockStarts[block]
+        val bytes = java.io.ByteArrayOutputStream()
+        val raw = ByteArray(unit.width)
+        var line = block * BLOCK + 1
+        open(from).use { input ->
+            val reader = UnitReader(input, end - from, unit)
+            fun appendUnit() {
+                if (line < first) return
+                require(bytes.size() + unit.width <= SizeClass.EDITABLE_MAX) { "Choose fewer lines (2 MiB maximum)." }
+                reader.copyLast(raw, 0)
+                bytes.write(raw)
+            }
+            while (line <= last) {
+                val next = reader.next()
+                if (next < 0) break
+                appendUnit()
+                if (next == CR_U || next == LF_U) {
+                    if (next == CR_U && reader.peek() == LF_U) {
+                        reader.next()
+                        appendUnit()
+                    }
+                    line++
+                }
+            }
+        }
+        val text = charset.newDecoder().decode(java.nio.ByteBuffer.wrap(bytes.toByteArray())).toString()
+        require(text.toByteArray().size <= SizeClass.EDITABLE_MAX) { "Choose fewer lines (2 MiB maximum)." }
+        return text
+    }
+
     private fun open(at: Long): InputStream {
         val fis = FileInputStream(file)
         fis.channel.position(at)

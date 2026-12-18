@@ -3,6 +3,7 @@ package dev.offlineoffice.app;
 import static org.junit.Assert.*;
 import android.content.Intent;
 import android.content.Context;
+import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.net.Uri;
@@ -34,6 +35,18 @@ public class HomeTest {
             event.recycle();
         }
         settle();
+    }
+    @Test public void cameraAndScannerAreAbsent() throws Exception {
+        Context context=RuntimeEnvironment.getApplication();
+        var info=context.getPackageManager().getPackageInfo(context.getPackageName(),
+                PackageManager.GET_PERMISSIONS | PackageManager.GET_ACTIVITIES | PackageManager.GET_CONFIGURATIONS);
+        if (info.requestedPermissions!=null) for (String permission:info.requestedPermissions)
+            assertNotEquals(android.Manifest.permission.CAMERA,permission);
+        if (info.reqFeatures!=null) for (var feature:info.reqFeatures)
+            assertFalse(feature.name!=null && feature.name.startsWith("android.hardware.camera"));
+        assertNotNull(info.activities);
+        for (var activity:info.activities)
+            assertNotEquals("dev.offlineoffice.app.scan.ScanActivity",activity.name);
     }
     @Test public void fileIntentsResolve() {
         Context context=RuntimeEnvironment.getApplication();

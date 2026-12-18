@@ -131,7 +131,12 @@ fun PdfPageItem(state: PdfViewerState, index: Int) {
                 value = try {
                     val native = session.editableText(index)
                     if (state.scannedPage == index) {
-                        val recognized = session.scanWords(index,native)
+                        val ranked=mutableListOf<Pair<dev.offlineoffice.pdf.PdfTextRun,Float>>()
+                        val recognized = session.scanWords(index,native){run,confidence->ranked.add(run to confidence)}
+                        if(state.scannedPage==index && session.revision.value==revision){
+                            state.reviewWords=ranked.sortedBy{it.second}
+                            state.reviewRevision=revision
+                        }
                         if (recognized.isEmpty()) state.showMessage("No additional scanned words found.")
                         recognized + native
                     } else native
@@ -209,7 +214,7 @@ fun PdfPageItem(state: PdfViewerState, index: Int) {
                         drawRect(color.copy(alpha = .40f), origin, area, style = Stroke(1.dp.toPx()))
                     }
                     runs?.forEach { outline(it.rect, if (it.id < 0) Color(0xFFB45309) else Color(0xFF1366CE)) }
-                    fields.filterNot { it.readOnly }.forEach { outline(it.rect, Color(0xFF008066)) }
+                    fields.filterNot { it.readOnly }.forEach { outline(it.rect, if(it.blankInput() && it.flags and 2 != 0) Color(0xFFC12727) else Color(0xFF008066)) }
                 }
                 for (m in matches) {
                     val color = if (m === current) Color(0x99FF8F00) else Color(0x66FFEB3B)
@@ -247,7 +252,7 @@ fun PdfPageItem(state: PdfViewerState, index: Int) {
         if (state.editTextMode && (runs == null || (runs.isEmpty() && fields.none { !it.readOnly }))) {
             androidx.compose.material3.Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh) {
                 androidx.compose.material3.Text(
-                    if (runs == null) "Recognizing text…" else "No text found. Try Scan or Fill.",
+                    if (runs == null) "Recognizing text…" else "No text found. Try OCR or Fill.",
                     style = MaterialTheme.typography.labelSmall,
                 )
             }

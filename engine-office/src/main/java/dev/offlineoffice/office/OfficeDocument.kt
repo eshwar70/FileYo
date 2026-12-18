@@ -268,6 +268,7 @@ internal class OfficeDocument(private val context: Context, val file: File) {
         if (_state.compareAndSet(State.Loading, State.Ready)) {
             addZoomButtons()
             webView.post {
+                if (!readOnly) webView.evaluateJavascript(officeHotkeys, null)
                 webView.evaluateJavascript(OPEN_LINKS_JS, null)
                 webView.evaluateJavascript(PICTURE_PICKER_JS, null)
                 webView.evaluateJavascript(VIEW_TAPS_JS, null)

@@ -2,10 +2,6 @@
 package dev.offlineoffice.app.ui
 
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.runtime.*
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -28,40 +24,21 @@ private val notices = listOf(
     "pdfium-binaries packaging" to "MIT",
     "commonmark-java 0.24.0 (core, GFM tables, strikethrough, task list items)" to "BSD-2-Clause",
     "Kotlin, kotlinx.coroutines" to "Apache-2.0",
-    "AndroidX (Compose, Material 3, Activity, Lifecycle, Room, CameraX, ExifInterface)" to "Apache-2.0",
-    "Google ML Kit Text Recognition 16.0.1" to
-        "Google ML Kit Terms and Policies (developers.google.com/ml-kit/terms) and Google APIs Terms of Service.",
+    "AndroidX (Compose, Material 3, Activity, Lifecycle, Room)" to "Apache-2.0",
 )
 
 @Composable
 fun LicensesDialog(onDismiss: () -> Unit) {
-    var expanded by remember { mutableStateOf(false) }
-    if (expanded) {
-        val context = LocalContext.current
-        val blocks = remember(context) {
-            context.assets.open("fileyo-notices.txt").bufferedReader().use { reader ->
-                reader.lineSequence().chunked(22).map { it.joinToString("\n") }.toList()
-            }
-        }
-        AlertDialog(
-            onDismissRequest = { expanded = false },
-            title = { Text("License texts") },
-            text = { LazyColumn { items(blocks) { Text(it, style = MaterialTheme.typography.bodySmall) } } },
-            confirmButton = { TextButton(onClick = { expanded = false }) { Text("Back") } },
-        )
-        return
-    }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Licenses and notices") },
+        title = { Text("Open-source licenses") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 Text(
                     "FileYo is a modified version of Libreon 1.1.1 by jainiakhil (github.com/jainiakhil/Libreon), licensed under the GNU General Public License v3.0 or later. " +
-                        "See the privacy policy in Settings for details about local processing and SDK diagnostics.",
+                        "It has no network access, no accounts and no analytics.",
                     style = MaterialTheme.typography.bodyMedium,
                 )
-                TextButton(onClick = { expanded = true }) { Text("Read license texts") }
                 notices.forEach { (name, license) ->
                     Text(name, Modifier.padding(top = 12.dp), style = MaterialTheme.typography.titleSmall)
                     Text(license, style = MaterialTheme.typography.bodySmall)

@@ -2,6 +2,7 @@
 package dev.offlineoffice.app.ui.viewers.pdf
 
 import android.widget.Toast
+import dev.offlineoffice.app.session.ScanFit
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
@@ -11,6 +12,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.calculateCentroid
 import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -159,6 +161,7 @@ fun PdfViewer(session: PdfSession) {
                         Icon(Icons.AutoMirrored.Outlined.Undo, "Undo")
                     }
                     Text(if (state.scannedPage >= 0) "Tap a word" else "Tap text or a field", Modifier.weight(1f), style = MaterialTheme.typography.labelLarge)
+                    ReviewRecognized(state)
                     ScanButton(state)
                     TextButton(onClick = state::toggleTextMode) { Text("Done") }
                 }
@@ -185,6 +188,14 @@ fun PdfViewer(session: PdfSession) {
                     showSignatures = true
                 },
             )
+        }
+        if (session.passwordProtected && !LocalFullScreen.current) {
+            var acknowledged by remember(session) { mutableStateOf(false) }
+            if (!acknowledged) Notice((session.restrictionHint?:"Protected PDF. Restrictions unknown.")+" Exports may lose encryption. Keep your original.", "OK") { acknowledged=true }
+        }
+        if (session.possibleSignature && !LocalFullScreen.current) {
+            var warned by remember(session) { mutableStateOf(false) }
+            if (!warned) Notice("Possible certificate signature. FileYo cannot verify it. Editing may invalidate it. Save a copy.", "OK") { warned = true }
         }
         if (session.formType == FormType.XFA_FULL) {
             Notice("This form uses XFA, which is not supported. Only its static content is shown and it cannot be filled.")
@@ -322,6 +333,15 @@ private fun PdfToolbar(state: PdfViewerState, onThumbnails: () -> Unit, onSign: 
         Notice("Opening picture…")
         return
     }
+    var redact by remember { mutableStateOf(false) }
+    if (redact) RedactDialog(state) { redact = false }
+    var compress by remember { mutableStateOf(false) }
+    var forms by remember { mutableStateOf(false) }
+    var flatten by remember { mutableStateOf(false) }
+    if (forms) FormReview(state,{forms=false},{forms=false;flatten=true;compress=true})
+    if (compress) CompactDialog(state,flatten) { compress=false; flatten=false }
+    val hide by (context.applicationContext as dev.offlineoffice.app.OfficeApp).settings.hideUnused.collectAsState()
+    var expanded by remember(hide) { mutableStateOf(false) }
     var fillMenu by remember { mutableStateOf(false) }
     var zoomMenu by remember { mutableStateOf(false) }
     var annotateMenu by remember { mutableStateOf(false) }
@@ -407,6 +427,25 @@ private fun PdfToolbar(state: PdfViewerState, onThumbnails: () -> Unit, onSign: 
                 Spacer(Modifier.width(4.dp))
                 Text("Sign")
             }
+            if (state.session.formType==FormType.ACRO_FORM || state.session.formType==FormType.XFA_FOREGROUND) {
+                TextButton(onClick={state.commitEdit(); state.finishDrawing(); forms=true}) { Text("Check form") }
+            }
+            if (hide) TextButton(onClick = { expanded = !expanded }) { Text(if (expanded) "Less" else "More") }
+            if (!hide || expanded) {
+            TextButton(onClick = {
+                if (state.session.pageSizes.isNotEmpty()) {
+                    state.commitEdit()
+                    state.finishDrawing()
+                    compress = true
+                }
+            }) { Text("Compress") }
+            TextButton(onClick = {
+                if (state.session.pageSizes.isNotEmpty()) {
+                    state.commitEdit()
+                    state.finishDrawing()
+                    redact = true
+                }
+            }) { Text("Redact & clean") }
             IconButton(onClick = { state.zoomBy(1 / 1.25f) }, enabled = state.zoom > state.minZoom * 1.001f) {
                 Icon(Icons.Outlined.ZoomOut, "Zoom out")
             }
@@ -425,6 +464,7 @@ private fun PdfToolbar(state: PdfViewerState, onThumbnails: () -> Unit, onSign: 
             }
             IconButton(onClick = { state.zoomBy(1.25f) }, enabled = state.zoom < state.maxZoom * 0.999f) {
                 Icon(Icons.Outlined.ZoomIn, "Zoom in")
+            }
             }
         }
     }
@@ -582,6 +622,13 @@ private fun Notice(text: String, action: String? = null, onAction: () -> Unit = 
 private fun EditExistingText(state: PdfViewerState, run: dev.offlineoffice.pdf.PdfTextRun) {
     var text by remember(run) { mutableStateOf(run.text) }
     var method by remember(run) { androidx.compose.runtime.mutableIntStateOf(0) }
+    var bold by remember(run) { mutableStateOf(run.weight >= 600) }
+    var italic by remember(run) { mutableStateOf(run.italic) }
+    var scanFace by remember(run) { mutableStateOf<Int?>(null) }
+    var scanHeight by remember(run) { mutableStateOf(100) }
+    var scanWidth by remember(run) { mutableStateOf(100) }
+    val fit=ScanFit(scanFace?.let{it+(if(bold) 1 else 0)+(if(italic) 2 else 0)},scanHeight,scanWidth)
+    val styled = if (method == 0 && scanFace==null) run else run.copy(weight=if(bold) 700 else 400,italic=italic)
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
@@ -591,6 +638,7 @@ private fun EditExistingText(state: PdfViewerState, run: dev.offlineoffice.pdf.P
         onDismissRequest = { if (!busy) state.textTarget = null },
         title = { Text(if (run.id < 0) "Edit scanned word" else if (method == 0) "Edit text" else "Use another font") },
         text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
             OutlinedTextField(
                 value = text,
                 onValueChange = { text = it; error = null },
@@ -599,8 +647,8 @@ private fun EditExistingText(state: PdfViewerState, run: dev.offlineoffice.pdf.P
                 isError = error != null,
                 modifier = Modifier.fillMaxWidth().focusRequester(focus),
                 textStyle = MaterialTheme.typography.bodyLarge.copy(
-                    fontWeight = if (run.weight >= 600) androidx.compose.ui.text.font.FontWeight.Bold else null,
-                    fontStyle = if (run.italic) androidx.compose.ui.text.font.FontStyle.Italic else null,
+                    fontWeight = if (styled.weight >= 600) androidx.compose.ui.text.font.FontWeight.Bold else null,
+                    fontStyle = if (styled.italic) androidx.compose.ui.text.font.FontStyle.Italic else null,
                 ),
                 supportingText = {
                     Text(error ?: if (method == 1) "Use Helvetica in the original color. Longer text may be compressed."
@@ -609,17 +657,46 @@ private fun EditExistingText(state: PdfViewerState, run: dev.offlineoffice.pdf.P
                         else "Preserves the original placement. Keep the replacement close in length.")
                 },
             )
+            if (run.id >= 0) {
+                Row {
+                    TextButton(enabled=!busy,onClick={ method=1-method; error=null }) {
+                        Text(if (method==0) "Use Helvetica" else "Original font")
+                    }
+                    if (method==1) {
+                        androidx.compose.material3.FilterChip(selected=bold,onClick={ bold=!bold },label={ Text("B") },enabled=!busy)
+                        androidx.compose.material3.FilterChip(selected=italic,onClick={ italic=!italic },label={ Text("I") },enabled=!busy)
+                    }
+                }
+            }
+            if(run.id<0 && text.isNotBlank()) {
+                Text("Replacement font",style=MaterialTheme.typography.labelMedium)
+                Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+                    for ((face,label) in listOf(null to "Auto",0 to "Helvetica",4 to "Times",8 to "Courier")) {
+                        androidx.compose.material3.FilterChip(selected=scanFace==face,onClick={scanFace=face},label={Text(label)},enabled=!busy)
+                    }
+                }
+                if(scanFace!=null) Row(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+                    androidx.compose.material3.FilterChip(selected=bold,onClick={ bold=!bold },label={ Text("Bold") },enabled=!busy)
+                    androidx.compose.material3.FilterChip(selected=italic,onClick={ italic=!italic },label={ Text("Italic") },enabled=!busy)
+                }
+                Text("Height $scanHeight% · Width $scanWidth% of original ink",style=MaterialTheme.typography.labelSmall)
+                androidx.compose.material3.Slider(scanHeight.toFloat(),{scanHeight=it.toInt()},valueRange=55f..100f,steps=8,enabled=!busy)
+                androidx.compose.material3.Slider(scanWidth.toFloat(),{scanWidth=it.toInt()},valueRange=55f..100f,steps=8,enabled=!busy)
+                Text("Review the preview before applying. Non-Latin glyphs may use a fallback font.",style=MaterialTheme.typography.bodySmall)
+            }
+            EditPreview(state,styled,text,method==1,busy,fit)
+            }
         },
         confirmButton = {
             TextButton(
-                enabled = !busy && text != run.text && (method == 0 || text.isNotBlank()),
+                enabled = !busy && (text != run.text || method == 1 || fit!=ScanFit()) && (method == 0 || text.isNotBlank()),
                 onClick = {
                     busy = true
                     scope.launch {
                         try {
-                            val ok = if (run.id < 0) state.session.changeWord(run,text,state.textRevision)
+                            val ok = if (run.id < 0) state.session.changeWord(run,text,state.textRevision,fit)
                                 else if (method == 0) state.session.replaceText(run, text, state.textRevision)
-                                else state.session.alternateText(run, text, state.textRevision)
+                                else state.session.alternateText(styled, text, state.textRevision)
                             when {
                                 ok -> state.textTarget = null
                                 state.session.revision.value != state.textRevision ->
@@ -640,7 +717,7 @@ private fun EditExistingText(state: PdfViewerState, run: dev.offlineoffice.pdf.P
                         }
                     }
                 },
-            ) { Text(when (method) { 1 -> "Use Helvetica"; else -> if (text.isEmpty()) "Delete" else "Apply" }) }
+            ) { Text(when (method) { 1 -> "Apply"; else -> if (text.isEmpty()) "Delete" else "Apply" }) }
         },
         dismissButton = { TextButton(onClick = { state.textTarget = null }, enabled = !busy) { Text("Cancel") } },
     )
@@ -660,9 +737,9 @@ private fun ScanButton(state: PdfViewerState) {
         val current = session.currentPage
         scope.launch {
             if (session.scanSource(current,true)) page = current
-            else state.showMessage("Original layout kept. Tap a blue text outline. Scan is for image-only pages.")
+            else state.showMessage("Original layout kept. Tap a blue text outline. OCR is for image-only pages.")
         }
-    }) { Text("Scan") }
+    }) { Text("OCR") }
     val selected = page ?: return
     var canRebuild by remember(selected) { mutableStateOf(false) }
     LaunchedEffect(selected) { canRebuild = session.scanSource(selected,false) }
@@ -702,7 +779,7 @@ private fun ScanButton(state: PdfViewerState) {
     }
     AlertDialog(
         onDismissRequest = { if (progress == null) close() },
-        title = { Text(if (summary != null) "Scan results" else "Scan page ${selected+1}") },
+        title = { Text(if (summary != null) "OCR results" else "Recognize text on page ${selected+1}") },
         text = { Column {
             Text(progress ?: summary ?: "Find text without changing the page. Tap an amber word to edit only that area. Blue text is already editable.")
             if (progress == null && summary == null) {
@@ -721,5 +798,40 @@ private fun ScanButton(state: PdfViewerState) {
                 Text(when { progress != null -> "Stop after page"; summary != null -> "OK"; else -> "Cancel" })
             }
         }
+    )
+}
+
+@Composable
+private fun ReviewRecognized(state:PdfViewerState){
+    var open by remember{mutableStateOf(false)}
+    val revision by state.session.revision.collectAsState()
+    val words=state.reviewWords
+    if(words.isEmpty() || state.reviewRevision!=revision || words.first().first.page!=state.scannedPage)return
+    TextButton({open=true}){Text("Review")}
+    if(open)AlertDialog(
+        onDismissRequest={open=false},
+        title={Text("Review page ${state.scannedPage+1}")},
+        text={
+            Column {
+                Text("Lower confidence first. Select a word to compare with the original and correct it.",style=MaterialTheme.typography.bodySmall)
+                LazyColumn(Modifier.fillMaxWidth().weight(1f,fill=false)){
+                    items(words.size){index->
+                        val (run,score)=words[index]
+                        Row(Modifier.fillMaxWidth().clickable {
+                            if(state.session.revision.value==revision){
+                                state.textRevision=revision
+                                state.textTarget=run
+                            }
+                            open=false
+                        }.padding(vertical=14.dp),verticalAlignment=Alignment.CenterVertically){
+                            Text(run.text,Modifier.weight(1f))
+                            Text(if(score in 0.001f..1f)"${(100*score).toInt()}%" else "Unknown",
+                                color=if(score<0.8f)MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton={TextButton({open=false}){Text("Close")}}
     )
 }

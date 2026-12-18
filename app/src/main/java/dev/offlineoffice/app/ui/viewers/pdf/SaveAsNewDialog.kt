@@ -18,19 +18,21 @@ fun SaveAsNewDialog(
     onSaveAsNew: () -> Unit,
     onOverwrite: () -> Unit,
     onDismiss: () -> Unit,
+    allowOverwrite: Boolean = true,
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Save signed document") },
+        title = { Text("Protect the original") },
         text = {
             Column {
-                Text("Save the signed copy as a new file (\"$suggestedName\") and keep \"$displayName\" unchanged?")
+                if(displayName.endsWith(".pdf",true)) Text("A new PDF may be unencrypted and certificate signatures may become invalid. Continue only if you accept those changes.")
+                Text("Editing may affect signatures, protection, templates or advanced Office content. Save a separate copy (\"$suggestedName\") and keep \"$displayName\" unchanged?")
             }
         },
         confirmButton = { TextButton(onClick = onSaveAsNew) { Text("Save as new file") } },
         dismissButton = {
             Column {
-                TextButton(onClick = onOverwrite) { Text("Overwrite original") }
+                if(allowOverwrite) TextButton(onClick = onOverwrite) { Text("Overwrite original") }
                 TextButton(onClick = onDismiss) { Text("Cancel") }
             }
         },

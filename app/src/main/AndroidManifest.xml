@@ -6,11 +6,6 @@
     <uses-permission android:name="android.permission.INTERNET" tools:node="remove" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" tools:node="remove" />
 
-    <uses-permission android:name="android.permission.CAMERA" />
-    <uses-feature android:name="android.hardware.camera" android:required="false" />
-    <uses-feature android:name="android.hardware.camera.autofocus" android:required="false" />
-    <uses-feature android:name="android.hardware.camera.any" android:required="false" />
-
     <application
         android:name=".OfficeApp"
         android:allowBackup="false"
@@ -23,8 +18,6 @@
         android:supportsRtl="true"
         android:theme="@android:style/Theme.Material.NoActionBar"
         android:usesCleartextTraffic="false">
-
-        <activity android:name=".scan.ScanActivity" android:exported="false" />
 
         <!-- The Markdown preview WebView must not phone home: no Safe Browsing lookups, no metrics. -->
         <meta-data android:name="android.webkit.WebView.EnableSafeBrowsing" android:value="false" />
@@ -46,6 +39,31 @@
                 <category android:name="android.intent.category.OPENABLE" />
                 <data android:scheme="content" />
                 <data android:mimeType="application/pdf" />
+                <data android:mimeType="image/jpeg" />
+                <data android:mimeType="image/png" />
+                <data android:mimeType="image/webp" />
+                <data android:mimeType="image/gif" />
+                <data android:mimeType="image/bmp" />
+                <data android:mimeType="image/heic" />
+                <data android:mimeType="image/heif" />
+                <data android:mimeType="image/avif" />
+                <data android:mimeType="message/rfc822" />
+                <data android:mimeType="image/tiff" />
+                <data android:mimeType="image/vnd.dxf" />
+                <data android:mimeType="image/vnd.djvu" />
+                <data android:mimeType="image/vnd.dwg" />
+                <data android:mimeType="application/onenote" />
+                <data android:mimeType="application/vnd.ms-project" />
+                <data android:mimeType="application/x-mspublisher" />
+                <data android:mimeType="application/x-scribus" />
+                <data android:mimeType="application/x-ganttproject" />
+                <data android:mimeType="application/dxf" />
+                <data android:mimeType="application/vnd.oasis.opendocument.graphics" />
+                <data android:mimeType="application/vnd.ms-visio.drawing" />
+                <data android:mimeType="application/vnd.ms-xpsdocument" />
+                <data android:mimeType="application/oxps" />
+                <data android:mimeType="application/epub+zip" />
+                <data android:mimeType="application/vnd.comicbook+zip" />
                 <data android:mimeType="application/x-pdf" />
                 <data android:mimeType="application/vnd.openxmlformats-officedocument.wordprocessingml.document" />
                 <data android:mimeType="application/vnd.openxmlformats-officedocument.wordprocessingml.template" />
@@ -100,6 +118,31 @@
                 <action android:name="android.intent.action.SEND_MULTIPLE" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="application/pdf" />
+                <data android:mimeType="image/jpeg" />
+                <data android:mimeType="image/png" />
+                <data android:mimeType="image/webp" />
+                <data android:mimeType="image/gif" />
+                <data android:mimeType="image/bmp" />
+                <data android:mimeType="image/heic" />
+                <data android:mimeType="image/heif" />
+                <data android:mimeType="image/avif" />
+                <data android:mimeType="message/rfc822" />
+                <data android:mimeType="image/tiff" />
+                <data android:mimeType="image/vnd.dxf" />
+                <data android:mimeType="image/vnd.djvu" />
+                <data android:mimeType="image/vnd.dwg" />
+                <data android:mimeType="application/onenote" />
+                <data android:mimeType="application/vnd.ms-project" />
+                <data android:mimeType="application/x-mspublisher" />
+                <data android:mimeType="application/x-scribus" />
+                <data android:mimeType="application/x-ganttproject" />
+                <data android:mimeType="application/dxf" />
+                <data android:mimeType="application/vnd.oasis.opendocument.graphics" />
+                <data android:mimeType="application/vnd.ms-visio.drawing" />
+                <data android:mimeType="application/vnd.ms-xpsdocument" />
+                <data android:mimeType="application/oxps" />
+                <data android:mimeType="application/epub+zip" />
+                <data android:mimeType="application/vnd.comicbook+zip" />
                 <data android:mimeType="application/x-pdf" />
                 <data android:mimeType="application/vnd.openxmlformats-officedocument.wordprocessingml.document" />
                 <data android:mimeType="application/vnd.openxmlformats-officedocument.wordprocessingml.template" />
@@ -182,6 +225,60 @@
                 <data android:pathSuffix=".PPS" />
                 <data android:pathSuffix=".ppsx" />
                 <data android:pathSuffix=".PPSX" />
+                <data android:pathSuffix=".odt" />
+                <data android:pathSuffix=".ODT" />
+                <data android:pathSuffix=".ods" />
+                <data android:pathSuffix=".ODS" />
+                <data android:pathSuffix=".odp" />
+                <data android:pathSuffix=".ODP" />
+                <data android:pathSuffix=".rtf" />
+                <data android:pathSuffix=".RTF" />
+                <data android:pathSuffix=".dot" />
+                <data android:pathSuffix=".DOT" />
+                <data android:pathSuffix=".dotx" />
+                <data android:pathSuffix=".DOTX" />
+                <data android:pathSuffix=".dotm" />
+                <data android:pathSuffix=".DOTM" />
+                <data android:pathSuffix=".xlt" />
+                <data android:pathSuffix=".XLT" />
+                <data android:pathSuffix=".xltx" />
+                <data android:pathSuffix=".XLTX" />
+                <data android:pathSuffix=".xltm" />
+                <data android:pathSuffix=".XLTM" />
+                <data android:pathSuffix=".pot" />
+                <data android:pathSuffix=".POT" />
+                <data android:pathSuffix=".potx" />
+                <data android:pathSuffix=".POTX" />
+                <data android:pathSuffix=".potm" />
+                <data android:pathSuffix=".POTM" />
+                <data android:pathSuffix=".ppsm" />
+                <data android:pathSuffix=".PPSM" />
+                <data android:pathSuffix=".txt" />
+                <data android:pathSuffix=".TXT" />
+                <data android:pathSuffix=".md" />
+                <data android:pathSuffix=".MD" />
+                <data android:pathSuffix=".csv" />
+                <data android:pathSuffix=".CSV" />
+                <data android:pathSuffix=".tsv" />
+                <data android:pathSuffix=".TSV" />
+                <data android:pathSuffix=".fodt" />
+                <data android:pathSuffix=".FODT" />
+                <data android:pathSuffix=".fods" />
+                <data android:pathSuffix=".FODS" />
+                <data android:pathSuffix=".fodp" />
+                <data android:pathSuffix=".FODP" />
+                <data android:pathSuffix=".pages" />
+                <data android:pathSuffix=".PAGES" />
+                <data android:pathSuffix=".numbers" />
+                <data android:pathSuffix=".NUMBERS" />
+                <data android:pathSuffix=".key" />
+                <data android:pathSuffix=".KEY" />
+                <data android:pathSuffix=".ott" />
+                <data android:pathSuffix=".OTT" />
+                <data android:pathSuffix=".ots" />
+                <data android:pathSuffix=".OTS" />
+                <data android:pathSuffix=".otp" />
+                <data android:pathSuffix=".OTP" />
                 <data android:mimeType="application/octet-stream" />
                 <data android:mimeType="application/zip" />
                 <data android:mimeType="application/x-zip-compressed" />
@@ -217,6 +314,60 @@
                 <data android:pathSuffix=".PPS" />
                 <data android:pathSuffix=".ppsx" />
                 <data android:pathSuffix=".PPSX" />
+                <data android:pathSuffix=".odt" />
+                <data android:pathSuffix=".ODT" />
+                <data android:pathSuffix=".ods" />
+                <data android:pathSuffix=".ODS" />
+                <data android:pathSuffix=".odp" />
+                <data android:pathSuffix=".ODP" />
+                <data android:pathSuffix=".rtf" />
+                <data android:pathSuffix=".RTF" />
+                <data android:pathSuffix=".dot" />
+                <data android:pathSuffix=".DOT" />
+                <data android:pathSuffix=".dotx" />
+                <data android:pathSuffix=".DOTX" />
+                <data android:pathSuffix=".dotm" />
+                <data android:pathSuffix=".DOTM" />
+                <data android:pathSuffix=".xlt" />
+                <data android:pathSuffix=".XLT" />
+                <data android:pathSuffix=".xltx" />
+                <data android:pathSuffix=".XLTX" />
+                <data android:pathSuffix=".xltm" />
+                <data android:pathSuffix=".XLTM" />
+                <data android:pathSuffix=".pot" />
+                <data android:pathSuffix=".POT" />
+                <data android:pathSuffix=".potx" />
+                <data android:pathSuffix=".POTX" />
+                <data android:pathSuffix=".potm" />
+                <data android:pathSuffix=".POTM" />
+                <data android:pathSuffix=".ppsm" />
+                <data android:pathSuffix=".PPSM" />
+                <data android:pathSuffix=".txt" />
+                <data android:pathSuffix=".TXT" />
+                <data android:pathSuffix=".md" />
+                <data android:pathSuffix=".MD" />
+                <data android:pathSuffix=".csv" />
+                <data android:pathSuffix=".CSV" />
+                <data android:pathSuffix=".tsv" />
+                <data android:pathSuffix=".TSV" />
+                <data android:pathSuffix=".fodt" />
+                <data android:pathSuffix=".FODT" />
+                <data android:pathSuffix=".fods" />
+                <data android:pathSuffix=".FODS" />
+                <data android:pathSuffix=".fodp" />
+                <data android:pathSuffix=".FODP" />
+                <data android:pathSuffix=".pages" />
+                <data android:pathSuffix=".PAGES" />
+                <data android:pathSuffix=".numbers" />
+                <data android:pathSuffix=".NUMBERS" />
+                <data android:pathSuffix=".key" />
+                <data android:pathSuffix=".KEY" />
+                <data android:pathSuffix=".ott" />
+                <data android:pathSuffix=".OTT" />
+                <data android:pathSuffix=".ots" />
+                <data android:pathSuffix=".OTS" />
+                <data android:pathSuffix=".otp" />
+                <data android:pathSuffix=".OTP" />
             </intent-filter>
         </activity>
 

@@ -2,13 +2,15 @@
 package dev.offlineoffice.app.ui
 
 import android.content.Context
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.ScrollState
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Box
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import dev.offlineoffice.app.data.Settings.ThemeMode
 import android.widget.Toast
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -39,6 +41,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
@@ -55,18 +61,16 @@ import dev.offlineoffice.app.data.Settings
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(settings: Settings, onLicenses: () -> Unit, onDismiss: () -> Unit) {
-    var showPolicy by rememberSaveable { mutableStateOf(false) }
-    val goBack: () -> Unit = { if (showPolicy) showPolicy = false else onDismiss() }
-    val settingsScroll = rememberScrollState()
     val theme by settings.theme.collectAsState()
     val darkPages by settings.darkPages.collectAsState()
-    val autoSave by settings.autoSaveScans.collectAsState()
+    val autoSave by settings.autoSave.collectAsState()
+    val hideUnused by settings.hideUnused.collectAsState()
     val tabBar by settings.tabBar.collectAsState()
     val context = LocalContext.current
     val version = remember {
         runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull().orEmpty()
     }
-    Dialog(onDismissRequest = goBack, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         // Drawn edge to edge: give the status and navigation bar icons the theme's contrast.
         val window = (LocalView.current.parent as? DialogWindowProvider)?.window
         val dark = LocalDarkTheme.current
@@ -76,43 +80,33 @@ fun SettingsScreen(settings: Settings, onLicenses: () -> Unit, onDismiss: () -> 
                 isAppearanceLightNavigationBars = !dark
             }
         }
-        Scaffold(
+        val scroll = rememberScrollState()
+        var fill by remember { mutableStateOf<ThemeFill?>(null) }
+        val current = fill
+        LaunchedEffect(current) {
+            if (current != null) {
+                // Start after the incoming palette has been laid out.
+                androidx.compose.runtime.withFrameNanos { }
+                current.progress.animateTo(1f, tween(680, easing = CubicBezierEasing(.33f,.04f,.36f,1f)))
+                if (fill === current) fill = null
+            }
+        }
+        val panel: @Composable (ThemeMode, ScrollState, Int, Modifier) -> Unit = { mode, vertical, horizontal, layer ->
+        Scaffold(modifier=layer,
             topBar = {
                 TopAppBar(
-                    title = { Text(if (showPolicy) "Privacy policy" else "Settings") },
-                    navigationIcon = { IconButton(onClick = goBack) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") } },
+                    title = { Text("Settings") },
+                    navigationIcon = { IconButton(onClick = onDismiss) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Back") } },
                 )
             },
         ) { padding ->
-            if (showPolicy) {
-                val sections = remember(context) {
-                    context.assets.open("privacy.txt").bufferedReader().use { it.readText() }
-                        .trim().split("\n\n")
-                }
-                SelectionContainer {
-                    Column(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(20.dp)) {
-                        sections.forEach { section ->
-                            Text(
-                                section.substringBefore('\n'),
-                                Modifier.semantics { heading() }.padding(bottom = 6.dp),
-                                style = MaterialTheme.typography.titleMedium,
-                                color = MaterialTheme.colorScheme.primary,
-                            )
-                            Text(section.substringAfter('\n'), Modifier.padding(bottom = 20.dp))
-                        }
-                    }
-                }
-            } else Column(Modifier.fillMaxSize().padding(padding).verticalScroll(settingsScroll)) {
+            Column(Modifier.fillMaxSize().padding(padding).verticalScroll(vertical)) {
                 SectionTitle("Appearance")
-                Column(Modifier.selectableGroup()) {
-                    Settings.ThemeMode.entries.forEach { mode ->
-                        ListItem(
-                            modifier = Modifier.selectable(selected = theme == mode, role = Role.RadioButton) { settings.setTheme(mode) },
-                            headlineContent = { Text(mode.label) },
-                            supportingContent = if (mode == Settings.ThemeMode.SYSTEM) ({ Text("Light or dark, as set on this device") }) else null,
-                            leadingContent = { RadioButton(selected = theme == mode, onClick = null) },
-                        )
-                    }
+                AppearanceBar(mode,horizontal) { next, origin, offset ->
+                    fill = if (android.animation.ValueAnimator.areAnimatorsEnabled()) {
+                        ThemeFill(theme, origin, offset, scroll.value)
+                    } else null
+                    settings.setTheme(next)
                 }
                 ListItem(
                     modifier = Modifier.toggleable(value = darkPages, role = Role.Switch, onValueChange = settings::setDarkPages),
@@ -121,13 +115,15 @@ fun SettingsScreen(settings: Settings, onLicenses: () -> Unit, onDismiss: () -> 
                     trailingContent = { Switch(checked = darkPages, onCheckedChange = null) },
                 )
                 HorizontalDivider(Modifier.padding(vertical = 8.dp))
-                SectionTitle("Scanner")
+                PreferenceSwitch("Hide unused tools", "Simplify menus by hiding less frequently used tools. Turn this off to see all tools.", hideUnused, settings::setHideUnused)
+                SectionTitle("Saving")
                 ListItem(
-                    modifier = Modifier.toggleable(value = autoSave, role = Role.Switch, onValueChange = settings::setAutoSaveScans),
-                    headlineContent = { Text("Auto-save scans") },
-                    supportingContent = { Text("Save to Downloads/FileYo when you finish scanning. Turn off to review before saving.") },
+                    modifier = Modifier.toggleable(value = autoSave, role = Role.Switch, onValueChange = settings::setAutoSave),
+                    headlineContent = { Text("Auto-save on close") },
+                    supportingContent = { Text("Save changes when you close a writable file. If a save needs your attention, FileYo will ask.") },
                     trailingContent = { Switch(checked = autoSave, onCheckedChange = null) },
                 )
+                SavingPreferences(settings)
                 HorizontalDivider(Modifier.padding(vertical = 8.dp))
                 SectionTitle("Tabs")
                 ListItem(
@@ -141,6 +137,7 @@ fun SettingsScreen(settings: Settings, onLicenses: () -> Unit, onDismiss: () -> 
                 FontSettings()
                 HorizontalDivider(Modifier.padding(vertical = 8.dp))
                 SectionTitle("Tips")
+                ListItem(headlineContent={Text("Keyboard shortcuts")},supportingContent={Text("Ctrl + O to open · Ctrl + N to create · Ctrl + S to save · Ctrl + , for settings")})
                 ListItem(
                     modifier = Modifier.selectable(selected = false, role = Role.Button) {
                         settings.resetTips()
@@ -153,23 +150,36 @@ fun SettingsScreen(settings: Settings, onLicenses: () -> Unit, onDismiss: () -> 
                 HorizontalDivider(Modifier.padding(vertical = 8.dp))
                 SectionTitle("About")
                 ListItem(
-                    modifier = Modifier.clickable(role = Role.Button) { showPolicy = true },
-                    headlineContent = { Text("Privacy policy") },
-                    supportingContent = { Text("Read how FileYo handles your files and scans offline") },
-                )
-                ListItem(
                     headlineContent = { Text("${stringResource(R.string.app_name)} $version") },
                     supportingContent = { Text("${stringResource(R.string.app_tagline)}. Built on Libreon 1.1.1, LibreOffice and PDFium.") },
                 )
                 ListItem(
                     modifier = Modifier.selectable(selected = false, role = Role.Button, onClick = onLicenses),
-                    headlineContent = { Text("Licenses and notices") },
+                    headlineContent = { Text("Open-source licenses") },
                 )
                 ListItem(
                     headlineContent = { Text("Opening attachments") },
                     supportingContent = { Text("Select FileYo and choose Always when Android asks which app to use. If a file opens elsewhere, clear that app’s defaults in Android settings.") },
                 )
             }
+        }
+        }
+        // Keep the interactive panel mounted. Render the previous palette only while
+        // revealing the new one, without a software screenshot of the hardware window.
+        Box(Modifier.fillMaxSize()) {
+            if (current != null) {
+                val previous = current.previous
+                val wasDark = when (previous) {
+                    ThemeMode.SYSTEM -> isSystemInDarkTheme()
+                    ThemeMode.LIGHT -> false
+                    else -> true
+                }
+                AppTheme(wasDark, previous == ThemeMode.AMOLED) {
+                    panel(previous, remember(current) { ScrollState(current.scrollY) },
+                        current.scrollX, Modifier.clearAndSetSemantics { })
+                }
+            }
+            panel(theme, scroll, 0, Modifier.wipe(current))
         }
     }
 }

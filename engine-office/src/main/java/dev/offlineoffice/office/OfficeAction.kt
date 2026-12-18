@@ -32,6 +32,19 @@ enum class OfficeAction(
     SENTENCE("Case", "Sentence case", "text", "ChangeCaseToSentenceCase"),
     CAPITALIZE("Case", "Capitalize Words", "text", "ChangeCaseToTitleCase"),
 
+    TRACK("Review", "Toggle track changes", "text", "trackChanges"),
+    SHOW_CHANGES("Review", "Show or hide changes", "text", "ShowTrackedChanges"),
+    NEXT_CHANGE("Review", "Next change", "text", "NextTrackedChange"),
+    PREVIOUS_CHANGE("Review", "Previous change", "text", "PreviousTrackedChange"),
+    ACCEPT_NEXT("Review", "Accept and go to next", "text", "AcceptTrackedChangeToNext"),
+    REJECT_NEXT("Review", "Reject and go to next", "text", "RejectTrackedChangeToNext"),
+    WORD_COMMENT("Review", "Add comment", "text", "insertComment"),
+    CHECK_SPELLING("Review", "Toggle spell check", "text", "SpellOnline"),
+    WORD_INDEX("Insert", "Table of contents or index", "text", "InsertMultiIndex"),
+    COLUMN_BREAK("Insert", "Column break", "text", "InsertColumnBreak"),
+    MORE_INDENT("Spacing", "Increase indent", "text", "IncrementIndent"),
+    LESS_INDENT("Spacing", "Decrease indent", "text", "DecrementIndent"),
+
     GENERAL("Number", "General", "spreadsheet", "NumberFormatStandard"),
     NUMBER("Number", "Number", "spreadsheet", "NumberFormatDecimal"),
     PERCENT("Number", "Percent", "spreadsheet", "NumberFormatPercent"),
@@ -49,9 +62,31 @@ enum class OfficeAction(
     FREEZE("Data", "Freeze or unfreeze panes", "spreadsheet", "FreezePanes"),
     RECALC("Data", "Recalculate", "spreadsheet", "CalculateHard"),
 
+    SCIENTIFIC("Number", "Scientific", "spreadsheet", "NumberFormatScientific"),
+    THOUSANDS("Number", "Thousands separator", "spreadsheet", "NumberFormatThousands"),
+    DATE_CELL("Insert", "Current date", "spreadsheet", "InsertCurrentDate"),
+    TIME_CELL("Insert", "Current time", "spreadsheet", "InsertCurrentTime"),
+    SHEET_CHART("Insert", "Chart", "spreadsheet", "InsertObjectChart"),
+    SHEET_COMMENT("Insert", "Comment", "spreadsheet", "insertComment"),
+    SORT("Data", "Sort range", "spreadsheet", "DataSort"),
+    VALIDATION("Data", "Data validation", "spreadsheet", "Validation"),
+    DUPLICATES("Data", "Manage duplicates", "spreadsheet", "HandleDuplicateRecords"),
+    SPLIT_TEXT("Data", "Text to columns", "spreadsheet", "TextToColumns"),
+    PIVOT("Data", "Pivot table", "spreadsheet", "DataDataPilotRun"),
+    CONDITIONS("Sheet", "Conditional formatting", "spreadsheet", "ConditionalFormatManagerDialog"),
+    GRID("Sheet", "Toggle gridlines", "spreadsheet", "ToggleSheetGrid"),
+    COPY_SHEET("Sheet", "Duplicate sheet", "spreadsheet", "DuplicateSheet"),
+    FIT_COLUMN("Sheet", "Fit column width", "spreadsheet", "SetOptimalColumnWidthDirect"),
+
     NEW_SLIDE("Slide", "New slide", "presentation", "insertPage"),
     DUPLICATE("Slide", "Duplicate slide", "presentation", "duplicatePage"),
     TEXT_BOX("Slide", "Text box", "presentation", "DrawText"),
+    HIDE_SLIDE("Slide", "Hide slide", "presentation", "hideSlide"),
+    SHOW_SLIDE("Slide", "Show slide", "presentation", "showSlide"),
+    SLIDE_COMMENT("Slide", "Add comment", "presentation", "insertComment"),
+    SLIDE_NUMBER("Fields", "Slide number", "presentation", "InsertPageField"),
+    SLIDE_COUNT("Fields", "Slide count", "presentation", "InsertPagesField"),
+    SLIDE_TITLE("Fields", "Slide title", "presentation", "InsertPageTitleField"),
     TITLE_SLIDE("Layout", "Title slide", "presentation", "layout:0"),
     CONTENT("Layout", "Title and content", "presentation", "layout:1"),
     COLUMNS("Layout", "Title and two columns", "presentation", "layout:3"),
@@ -64,11 +99,23 @@ enum class OfficeAction(
     GROUP("Arrange", "Group objects", "presentation", "FormatGroup"),
     UNGROUP("Arrange", "Ungroup objects", "presentation", "FormatUngroup");
 
+    val hotkey: String? get() = when (this) {
+        NEXT_CHANGE -> "F8"
+        PREVIOUS_CHANGE -> "F7"
+        GRID -> "F8"
+        else -> null
+    }
+
     internal fun script(): String {
         val action = when {
             command.startsWith("style:") -> "map.applyStyle('${command.substringAfter(':')}', 'ParagraphStyles')"
             command.startsWith("layout:") -> "map.applyLayout('${command.substringAfter(':')}')"
-            command == "insertPage" || command == "duplicatePage" -> "map.$command()"
+            command == "trackChanges" -> """
+                const tracking = map.stateChangeHandler.getItemValue('.uno:TrackChanges');
+                map.sendUnoCommand(tracking === true || tracking === 'true' ?
+                  '.uno:TrackChanges?TrackChanges:bool=false' : '.uno:TrackChangesInAllViews')
+            """.trimIndent()
+            command in listOf("insertPage", "duplicatePage", "hideSlide", "showSlide", "insertComment") -> "map.$command()"
             else -> "map.sendUnoCommand('.uno:$command')"
         }
         return inEditor(type, action)
@@ -78,7 +125,11 @@ enum class OfficeAction(
 /** Shortcuts take A1 references only. More complex formulas go through the full formula bar. */
 enum class SheetFunction(val description: String) {
     SUM("Add values"), AVERAGE("Average"), COUNT("Count numbers"), COUNTA("Count nonempty cells"),
-    MAX("Largest value"), MIN("Smallest value"), MEDIAN("Median"), PRODUCT("Multiply values");
+    MAX("Largest value"), MIN("Smallest value"), MEDIAN("Median"), PRODUCT("Multiply values"),
+    COUNTBLANK("Count blank cells"), STDEV("Sample standard deviation"), STDEVP("Population standard deviation"),
+    VAR("Sample variance"), VARP("Population variance"), SUMSQ("Sum of squares"),
+    GEOMEAN("Geometric mean"), HARMEAN("Harmonic mean"), MODE("Most common number"),
+    AND("All conditions true"), OR("Any condition true");
 
     fun formula(input: String): String? {
         val cells = input.split(':').map { it.trim().uppercase() }
@@ -126,3 +177,29 @@ internal fun inEditor(type: String, command: String): String =
 // The same search service used for highlighting, with SearchItem.Command = REPLACE_ALL.
 internal fun replaceAllScript(query: String, replacement: String): String =
     inEditor("text", "app.searchService.search(${JSONObject.quote(query)}, false, ${JSONObject.quote(replacement)}, 3)")
+
+/** Only intercept our own modified function keys in an active editor. */
+internal val officeHotkeys by lazy {
+    val cases = OfficeAction.entries.mapNotNull { action ->
+        val key = action.hotkey ?: return@mapNotNull null
+        "case '${action.type}:$key': handled = ${action.script()}; break;"
+    }.joinToString("\n")
+    """
+        (function () {
+          if (window.fileyoHotkeysInstalled) return;
+          window.fileyoHotkeysInstalled = true;
+          window.addEventListener('keydown', function (e) {
+            if (!e.ctrlKey || !e.shiftKey || e.altKey || e.metaKey || e.repeat ||
+                e.isComposing || e.defaultPrevented || !window.app || !app.map) return;
+            let handled = false;
+            switch (app.map.getDocType() + ':' + e.key) {
+              $cases
+            }
+            if (handled === true) {
+              e.preventDefault();
+              e.stopImmediatePropagation();
+            }
+          }, true);
+        })()
+    """.trimIndent()
+}

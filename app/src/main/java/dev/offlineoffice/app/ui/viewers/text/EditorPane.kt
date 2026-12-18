@@ -4,6 +4,9 @@ package dev.offlineoffice.app.ui.viewers.text
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.imeNestedScroll
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -20,6 +23,12 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.runtime.remember
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.Canvas
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.layout.onSizeChanged
@@ -66,11 +75,9 @@ class EditorController {
 }
 
 /** The editable text area, with find matches highlighted behind the text. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun EditorPane(session: TextSession, controller: EditorController, find: FindState, modifier: Modifier = Modifier) {
-    val colors = MaterialTheme.colorScheme
-    val matchColor = colors.tertiary.copy(alpha = 0.25f)
-    val currentColor = colors.tertiary.copy(alpha = 0.55f)
     val pad = 12.dp
     val padPx = with(LocalDensity.current) { pad.toPx() }
     controller.paddingPx = padPx
@@ -85,7 +92,52 @@ fun EditorPane(session: TextSession, controller: EditorController, find: FindSta
         snapshotFlow { controller.vScroll.value }.collect { session.editorScroll = it }
     }
 
-    BoxWithConstraints(modifier.fillMaxSize()) {
+    Row(modifier.fillMaxSize().imePadding().imeNestedScroll()) {
+        if (session.showLineNumbers) NumberGutter(session, controller, padPx)
+        EditorContent(session, controller, find, pad, padPx)
+    }
+}
+
+@Composable
+private fun NumberGutter(session: TextSession, controller: EditorController, pad: Float) {
+    val ink = MaterialTheme.colorScheme.onSurfaceVariant
+    val source = session.state.text
+    val starts = remember(source) {
+        val indices = IntArray(1 + source.count { it == '\n' })
+        var next = 1
+        source.forEachIndexed { i, c -> if (c == '\n') indices[next++] = i + 1 }
+        indices
+    }
+    val paint = remember(ink) {
+        android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            color = ink.toArgb()
+            textAlign = android.graphics.Paint.Align.RIGHT
+            typeface = android.graphics.Typeface.MONOSPACE
+        }
+    }
+    Canvas(Modifier.width((starts.size.toString().length * 8 + 12).dp).fillMaxHeight()) {
+        val result = controller.layout() ?: return@Canvas
+        val y = controller.vScroll.value.toFloat()
+        val first = result.getLineForVerticalPosition(y)
+        val last = result.getLineForVerticalPosition(y + size.height)
+        paint.textSize = 11.dp.toPx()
+        for (line in first..last) {
+            val logical = starts.binarySearch(result.getLineStart(line))
+            if (logical >= 0) drawContext.canvas.nativeCanvas.drawText(
+                (logical + 1).toString(), size.width, pad + result.getLineBottom(line) - 6.dp.toPx() - y, paint)
+        }
+    }
+}
+
+@Composable
+private fun EditorContent(
+    session: TextSession, controller: EditorController, find: FindState, pad: androidx.compose.ui.unit.Dp,
+    padPx: Float,
+) {
+    val colors = MaterialTheme.colorScheme
+    val matchColor = colors.tertiary.copy(alpha = 0.25f)
+    val currentColor = colors.tertiary.copy(alpha = 0.55f)
+    BoxWithConstraints(Modifier.fillMaxSize()) {
         val fieldModifier = if (session.wrap) {
             Modifier.fillMaxSize()
         } else {
