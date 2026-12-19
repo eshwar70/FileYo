@@ -1,30 +1,51 @@
 # FileYo for Android
 
-Open a document from Android’s file picker, edit it offline and save it back to its provider or to a new location. FileYo combines a Kotlin and Jetpack Compose interface with LibreOfficeKit, the Collabora mobile editor and PDFium.
+Edit Word documents, spreadsheets, presentations and PDFs offline. Open a file from Android’s file picker, make your changes and save a copy. No FileYo account is required.
 
-**3.2.2 · Build 32** · [Releases](https://github.com/eshwar70/FileYo/releases) · [Build 29 guide](Guide.md) · [Changes](CHANGELOG.md) · [Build 28 verification](docs/verification.md)
+**[Download FileYo 3.2.2 for ARM64](https://github.com/eshwar70/FileYo/releases/download/v3.2.2/FileYo-3.2.2-arm64-v8a.apk)** · Android 12 or later · 92.53 MB · Build 32
 
-FileYo 3.2.2 updates the offline Android document editor from build 29 to build 32. The APK includes new controls and messages for searching inside up to 100 saved files, previewing individual copies before saving, and checking spreadsheet formula errors. These changes were identified by comparing the APKs. They have not been tested on a phone.
+[Release notes](https://github.com/eshwar70/FileYo/releases/tag/v3.2.2) · [Installation](#install-or-update) · [User guide for build 29](Guide.md) · [Changelog](CHANGELOG.md)
 
-**Source and guide** — The 3.2.2 release includes the signed APK only. GitHub’s automatic archives contain build 28 application code. The [existing guide](https://github.com/eshwar70/FileYo/blob/v3.1.1-build.29/Guide.md) covers build 29. Matching build 32 source and documentation were unavailable.
+## Open, read and convert
 
-## What changed in build 29
-
-- **Home opens on recent files.** Use the star and filters to narrow the list. Templates moved to the top-left menu.
-- **Start a new file.** Choose **+ New** for Word, Excel, Slides or PDF. Choose **More formats** for other types or a custom filename.
-- **Conversions wrap around.** Swipe past JSON to reach PDF, or go back from PDF to JSON. The arrows work both ways.
-- **PDF edits cover more layouts.** Edit adjacent text fragments together, replace rotated text and work with more embedded font subsets. Supported upright scans can include margins. Changing a selected word keeps the scan resolution. Native text editing stays available if OCR fails.
-
-## Earlier appearance update in build 28
-
-Open **⋮ → Settings → Appearance** and select **Light**, **Dark**, **AMOLED** or **Auto**. This patch restores the missing paint fill. Settings renders the previous and incoming palettes together and reveals the new one from the tapped segment, without taking a full-screen bitmap. Tap another segment during the transition to start a new fill. Disabled Android animations produce an immediate change. Auto follows the system and can look identical to the current choice. The dark document pages switch is separate, so you can keep pages white in a dark interface.
-
-<p>
-<img src="docs/screenshots/FileYo-3.1.1-r3-to-dark.png" width="40%" alt="Dark palette spreading from the Dark segment across light settings">
-<img src="docs/screenshots/FileYo-3.1.1-r3-to-light.png" width="40%" alt="Light palette spreading from the Light segment across dark settings">
+<p align="center">
+  <img src="docs/screenshots/3.2.2/home.png" width="31%" alt="FileYo Home with recent documents">
+  <img src="docs/screenshots/3.2.2/pdf.png" width="31%" alt="A sample coastal survey PDF with a daily distance chart in FileYo">
+  <img src="docs/screenshots/3.2.2/convert.png" width="31%" alt="FileYo conversion options">
 </p>
 
-*Mid-transition Robolectric captures on simulated Android 15. The two colors in each image show the fill in progress.*
+**Home** keeps recent files and open tabs together. **PDF** shows the original page alongside editing and annotation tools. **Convert** lets you choose an output format first, then select a source such as Word, Excel, images or EPUB.
+
+## Start a project and review your files
+
+<p align="center">
+  <img src="docs/screenshots/3.2.2/drawer.png" width="31%" alt="Templates for meeting notes, a budget, project slides and a daily planner">
+  <img src="docs/screenshots/3.2.2/table.png" width="31%" alt="Walking distances and locations in the CSV table preview">
+  <img src="docs/screenshots/3.2.2/tools.png" width="31%" alt="Document tools for comparing files, organizing PDFs and searching documents">
+</p>
+
+- Open the **top-left menu** for a DOCX, XLSX, PPTX or PDF template.
+- Open a CSV and switch between **Text** and **Table** to check how values line up.
+- Choose **Tools → Search documents** to select up to 25 files at a time. The same menu offers page comparison, PDF organization and workbook row editing.
+
+*All six screenshots show the published 3.2.2 APK on an Android 15 ARM64 emulator. The coastal survey, checklist and walking distances are sample files.*
+
+## About build 32
+
+FileYo 3.2.2 updates the previous GitHub release, 3.1.1 build 29, using the same signing certificate. We checked installation, launch, sample PDF and text opening, CSV table preview and menu navigation on the emulator. Physical-device upgrades, editing, export and recovery were not tested for this release.
+
+## Install or update
+
+1. Choose **FileYo-3.2.2-arm64-v8a.apk** from Releases for a Galaxy S25 Ultra or compatible ARM64 device running Android 12 or newer. This installer is ARM64 only. Its 92,531,707 bytes are about 92.53 decimal MB. Installed use is higher because the first Office open expands the engine locally. Leave at least 200 MB free after installation plus space for documents.
+2. Compare the APK with the release checksum using `shasum -a 256 FileYo-3.2.2-arm64-v8a.apk`. Expect `b8c9906c28d286e657235c302945a749b832592a31cf345919d3ce848c81ca85`.
+3. Back up important work, open the APK and review Android’s prompt for the browser or file manager used. Allow that source only if trusted. Revoke the permission afterward. Keep Play Protect enabled.
+4. Choose **Update** over an older matching-signed installation of `app.folio.scan`. If Android reports a conflict, check the version and signer. Keep your existing app and private data intact. Uninstalling can erase drafts and history.
+
+## Offline use and troubleshooting
+
+No account, internet permission or camera permission is required. Documents, private working copies and OCR are handled on the device. Android storage providers and sharing destinations can independently use the network. Select local folders for fully offline work. Private session settings do not erase existing drafts.
+
+If Office takes time to open, check free space and let extraction finish. Clearing the engine cache requires another extraction. If a save cannot be verified, use **Save as** in a writable local folder and reopen the result. For recognition errors, use a clear upright image and review names and amounts.
 
 ## Working with files
 
@@ -45,8 +66,6 @@ Manual save is the default. **Auto-save on close** works for individual eligible
 
 ### Convert files
 
-The carousel starts at **PDF**, followed by **Excel**, **Word**, **Text**, **PowerPoint**, **CSV** and **JSON**. [Conversion.kt](app/src/main/java/dev/offlineoffice/app/doc/Conversion.kt) defines 19 conversions. [ConversionPages.kt](app/src/main/java/dev/offlineoffice/app/ui/ConversionPages.kt) splits Office to PDF into three choices, giving 21 picker actions.
-
 - Export Word, Excel or PowerPoint to PDF. Combine images or render text and Markdown as PDF.
 - Extract PDF or image tables to Excel. Import CSV or TSV as text, preserving leading zeros. Unencrypted DOCX body tables become separate text-only sheets. Flatten nested tables first. Formatting and formulas are not reconstructed.
 - Convert PDFs to editable Word text, approximate Word tables, Word page images or slide images. Page images keep the visual layout but are not editable paragraphs. Images, text and Markdown can also become Word documents.
@@ -54,18 +73,9 @@ The carousel starts at **PDF**, followed by **Excel**, **Word**, **Text**, **Pow
 
 For batches, choose a destination folder and review the verified and failed counts. Retry failures individually. Verified writes compare a SHA-256 digest with the provider's readback. Check important exports in the intended viewer. OCR may miss cells, and encryption, macros, signatures or complex layouts may not survive conversion.
 
-## Install or update
+## Source availability
 
-1. Choose **FileYo-3.2.2-arm64-v8a.apk** from Releases for a Galaxy S25 Ultra or compatible ARM64 device running Android 12 or newer. This installer is ARM64 only. Its 92,531,707 bytes are about 92.53 decimal MB. Installed use is higher because the first Office open expands the engine locally. Leave at least 200 MB free after installation plus space for documents.
-2. Compare the APK with the release checksum using `shasum -a 256 FileYo-3.2.2-arm64-v8a.apk`. Expect `b8c9906c28d286e657235c302945a749b832592a31cf345919d3ce848c81ca85`.
-3. Back up important work, open the APK and review Android’s prompt for the browser or file manager used. Allow that source only if trusted. Revoke the permission afterward. Keep Play Protect enabled.
-4. Choose **Update** over an older matching-signed installation of `app.folio.scan`. If Android reports a conflict, check the version and signer. Keep your existing app and private data intact. Uninstalling can erase drafts and history.
-
-## Offline use and troubleshooting
-
-No account, internet permission or camera permission is required. Documents, private working copies and OCR are handled on the device. Android storage providers and sharing destinations can independently use the network. Select local folders for fully offline work. Private session settings do not erase existing drafts.
-
-If Office takes time to open, check free space and let extraction finish. Clearing the engine cache requires another extraction. If a save cannot be verified, use **Save as** in a writable local folder and reopen the result. For recognition errors, use a clear upright image and review names and amounts.
+The 3.2.2 download is the signed APK. GitHub’s generated source archives contain the **build 28** application code. The [user guide](Guide.md) covers **build 29**. Matching build 32 source and documentation were unavailable. See the [build 28 verification report](docs/verification.md) for historical tests and dependency limitations.
 
 ## Build and test the build 28 source
 

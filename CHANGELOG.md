@@ -2,7 +2,7 @@
 
 ## 3.2.2 · Build 32
 
-FileYo 3.2.2 updates the offline Android document editor from build 29 to build 32. The APK includes new controls and messages for searching inside up to 100 saved files, previewing individual copies before saving, and checking spreadsheet formula errors. These changes were identified by comparing the APKs. They have not been tested on a phone.
+The Android build number advances from 29 to 32 with the same package and signing certificate. The APK contains new messages about previewing individual copies and spreadsheet formula errors. In the Android 15 emulator, Tools → Search documents offered selection of up to 25 files at a time. See the [build 32 screenshots](README.md#open-read-and-convert).
 
 **Source and guide** — The 3.2.2 release includes the signed APK only. GitHub’s automatic archives contain build 28 application code. The [existing guide](https://github.com/eshwar70/FileYo/blob/v3.1.1-build.29/Guide.md) covers build 29. Matching build 32 source and documentation were unavailable.
 
