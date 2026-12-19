@@ -1,5 +1,11 @@
 # FileYo changes
 
+## 3.2.4 · Build 34
+
+The Paper Studio launcher icon now keeps a white background in light and dark modes. The ribbon fills 70% of the standard visible height, and Android themed icons can use a single-color silhouette.
+
+This release also includes the motion changes from 3.2.3. Open **Settings → Accent, text size and motion** to choose Standard, Quick or Reduced. Try the new transitions when creating a file, switching themes or moving between conversion cards.
+
 ## 3.2.2 · Build 32
 
 The Android build number advances from 29 to 32 with the same package and signing certificate. The APK contains new messages about previewing individual copies and spreadsheet formula errors. In the Android 15 emulator, Tools → Search documents offered selection of up to 25 files at a time. See the [build 32 screenshots](README.md#open-read-and-convert).

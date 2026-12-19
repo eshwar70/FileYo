@@ -2,9 +2,15 @@
 
 Edit Word documents, spreadsheets, presentations and PDFs offline. Open a file from Android’s file picker, make your changes and save a copy. No FileYo account is required.
 
-**[Download FileYo 3.2.2 for ARM64](https://github.com/eshwar70/FileYo/releases/download/v3.2.2/FileYo-3.2.2-arm64-v8a.apk)** · Android 12 or later · 92.53 MB · Build 32
+**[Download FileYo 3.2.4 for ARM64](https://github.com/eshwar70/FileYo/releases/download/v3.2.4/FileYo-3.2.4-arm64-v8a.apk)** · Android 12 or later · 92.22 MB · Build 34
 
-[Release notes](https://github.com/eshwar70/FileYo/releases/tag/v3.2.2) · [Installation](#install-or-update) · [User guide for build 29](Guide.md) · [Changelog](CHANGELOG.md)
+[Release notes](https://github.com/eshwar70/FileYo/releases/tag/v3.2.4) · [Installation](#install-or-update) · [User guide](Guide.md) · [Changelog](CHANGELOG.md)
+
+## What’s new in 3.2.4
+
+The Paper Studio launcher icon now keeps a white background in light and dark modes. The ribbon fills 70% of the standard visible height, and Android themed icons can use a single-color silhouette.
+
+This release also includes the motion changes from 3.2.3. Open **Settings → Accent, text size and motion** to choose Standard, Quick or Reduced. Try the new transitions when creating a file, switching themes or moving between conversion cards.
 
 ## Open, read and convert
 
@@ -30,14 +36,10 @@ Edit Word documents, spreadsheets, presentations and PDFs offline. Open a file f
 
 *All six screenshots show the published 3.2.2 APK on an Android 15 ARM64 emulator. The coastal survey, checklist and walking distances are sample files.*
 
-## About build 32
-
-FileYo 3.2.2 updates the previous GitHub release, 3.1.1 build 29, using the same signing certificate. We checked installation, launch, sample PDF and text opening, CSV table preview and menu navigation on the emulator. Physical-device upgrades, editing, export and recovery were not tested for this release.
-
 ## Install or update
 
-1. Choose **FileYo-3.2.2-arm64-v8a.apk** from Releases for a Galaxy S25 Ultra or compatible ARM64 device running Android 12 or newer. This installer is ARM64 only. Its 92,531,707 bytes are about 92.53 decimal MB. Installed use is higher because the first Office open expands the engine locally. Leave at least 200 MB free after installation plus space for documents.
-2. Compare the APK with the release checksum using `shasum -a 256 FileYo-3.2.2-arm64-v8a.apk`. Expect `b8c9906c28d286e657235c302945a749b832592a31cf345919d3ce848c81ca85`.
+1. Choose **FileYo-3.2.4-arm64-v8a.apk** from Releases for a Galaxy S25 Ultra or compatible ARM64 device running Android 12 or newer. This installer is ARM64 only. Its 92,224,507 bytes are about 92.22 decimal MB. Installed use is higher because the first Office open expands the engine locally. Leave at least 200 MB free after installation plus space for documents.
+2. Compare the APK with the release checksum using `shasum -a 256 FileYo-3.2.4-arm64-v8a.apk`. Expect `46605bb691199cd5bb091b01a463c988127222b5b72b2cde78c9116a85d3f922`.
 3. Back up important work, open the APK and review Android’s prompt for the browser or file manager used. Allow that source only if trusted. Revoke the permission afterward. Keep Play Protect enabled.
 4. Choose **Update** over an older matching-signed installation of `app.folio.scan`. If Android reports a conflict, check the version and signer. Keep your existing app and private data intact. Uninstalling can erase drafts and history.
 
@@ -75,9 +77,11 @@ For batches, choose a destination folder and review the verified and failed coun
 
 ## Source availability
 
-The 3.2.2 download is the signed APK. GitHub’s generated source archives contain the **build 28** application code. The [user guide](Guide.md) covers **build 29**. Matching build 32 source and documentation were unavailable. See the [build 28 verification report](docs/verification.md) for historical tests and dependency limitations.
+The repository includes the 3.2.4 application source and [user guide](Guide.md). The release includes the original source ZIP. See [checks/results.txt](checks/results.txt) for the supplied test record and [dependency notes](docs/verification.md#dependency-and-redistribution-review) for native source limitations.
 
-## Build and test the build 28 source
+The signed APK passed signature, ZIP integrity and 16 KB alignment checks. An Android 15 ARM64 emulator upgraded from 3.2.2 to 3.2.4 and reopened the sample CSV with all three tabs present. Physical-device testing and a full editor regression suite were not performed.
+
+## Build and test
 
 Use Linux, JDK 17, Python 3.11+, SDK 36, Build Tools 35.0.0, NDK 28.2.13676358, XZ with the ARM64 filter and libdeflate. Set JAVA_HOME and ANDROID_HOME. The first build downloads dependencies. The [build guide](docs/BUILD.md) includes standard and compact builds, signing precautions and device checks.
 
