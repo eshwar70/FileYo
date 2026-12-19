@@ -2,9 +2,11 @@
 
 Open a document from Android’s file picker, edit it offline and save it back to its provider or to a new location. FileYo combines a Kotlin and Jetpack Compose interface with LibreOfficeKit, the Collabora mobile editor and PDFium.
 
-**3.1.1 · Build 29** · [Releases](https://github.com/eshwar70/FileYo/releases) · [Guide](Guide.md) · [Changes](CHANGELOG.md) · [Build 28 verification](docs/verification.md)
+**3.2.2 · Build 32** · [Releases](https://github.com/eshwar70/FileYo/releases) · [Build 29 guide](Guide.md) · [Changes](CHANGELOG.md) · [Build 28 verification](docs/verification.md)
 
-**Source availability** — This release supplies the signed APK and user guide. GitHub’s automatic source archives contain the build 28 application code with updated documentation. The matching build 29 source was unavailable.
+FileYo 3.2.2 updates the offline Android document editor from build 29 to build 32. The APK includes new controls and messages for searching inside up to 100 saved files, previewing individual copies before saving, and checking spreadsheet formula errors. These changes were identified by comparing the APKs. They have not been tested on a phone.
+
+**Source and guide** — The 3.2.2 release includes the signed APK only. GitHub’s automatic archives contain build 28 application code. The [existing guide](https://github.com/eshwar70/FileYo/blob/v3.1.1-build.29/Guide.md) covers build 29. Matching build 32 source and documentation were unavailable.
 
 ## What changed in build 29
 
@@ -54,8 +56,8 @@ For batches, choose a destination folder and review the verified and failed coun
 
 ## Install or update
 
-1. Choose **FileYo-3.1.1-r4-arm64-v8a.apk** from Releases for a Galaxy S25 Ultra or compatible ARM64 device running Android 12 or newer. This installer is ARM64 only. Its 92,351,483 bytes are about 92.35 decimal MB. Installed use is higher because the first Office open expands the engine locally. Leave at least 200 MB free after installation plus space for documents.
-2. Compare the APK with the release checksum using `shasum -a 256 FileYo-3.1.1-r4-arm64-v8a.apk`. Expect `edb7d4ef3a585850750e1e367cc5815072b9451eea77197d3dc42181749c022d`.
+1. Choose **FileYo-3.2.2-arm64-v8a.apk** from Releases for a Galaxy S25 Ultra or compatible ARM64 device running Android 12 or newer. This installer is ARM64 only. Its 92,531,707 bytes are about 92.53 decimal MB. Installed use is higher because the first Office open expands the engine locally. Leave at least 200 MB free after installation plus space for documents.
+2. Compare the APK with the release checksum using `shasum -a 256 FileYo-3.2.2-arm64-v8a.apk`. Expect `b8c9906c28d286e657235c302945a749b832592a31cf345919d3ce848c81ca85`.
 3. Back up important work, open the APK and review Android’s prompt for the browser or file manager used. Allow that source only if trusted. Revoke the permission afterward. Keep Play Protect enabled.
 4. Choose **Update** over an older matching-signed installation of `app.folio.scan`. If Android reports a conflict, check the version and signer. Keep your existing app and private data intact. Uninstalling can erase drafts and history.
 
