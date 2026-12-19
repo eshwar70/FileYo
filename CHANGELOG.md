@@ -1,5 +1,14 @@
 # FileYo changes
 
+## 3.1.1 · Build 29
+
+- **Home opens on recent files.** Use the star and filters to narrow the list. Templates moved to the top-left menu.
+- **Start a new file.** Choose **+ New** for Word, Excel, Slides or PDF. Choose **More formats** for other types or a custom filename.
+- **Conversions wrap around.** Swipe past JSON to reach PDF, or go back from PDF to JSON. The arrows work both ways.
+- **PDF edits cover more layouts.** Edit adjacent text fragments together, replace rotated text and work with more embedded font subsets. Supported upright scans can include margins. Changing a selected word keeps the scan resolution. Native text editing stays available if OCR fails.
+
+**Source availability** — This release supplies the signed APK and user guide. GitHub’s automatic source archives contain the build 28 application code with updated documentation. The matching build 29 source was unavailable.
+
 ## 3.1.1 · Build 28
 
 Fixed the missing paint fill in Settings → Appearance. Two palette layers render during the transition. The incoming layer spreads from the tapped segment without a full-screen screenshot. Rapid reselection restarts the transition. Auto may resolve to the current palette. Disabled animations apply changes immediately.

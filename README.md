@@ -2,9 +2,18 @@
 
 Open a document from Android’s file picker, edit it offline and save it back to its provider or to a new location. FileYo combines a Kotlin and Jetpack Compose interface with LibreOfficeKit, the Collabora mobile editor and PDFium.
 
-**3.1.1 · Build 28** · [Releases](https://github.com/eshwar70/FileYo/releases) · [Guide](Guide.md) · [Changes](CHANGELOG.md) · [Verification](docs/verification.md)
+**3.1.1 · Build 29** · [Releases](https://github.com/eshwar70/FileYo/releases) · [Guide](Guide.md) · [Changes](CHANGELOG.md) · [Build 28 verification](docs/verification.md)
 
-## What changed in build 28
+**Source availability** — This release supplies the signed APK and user guide. GitHub’s automatic source archives contain the build 28 application code with updated documentation. The matching build 29 source was unavailable.
+
+## What changed in build 29
+
+- **Home opens on recent files.** Use the star and filters to narrow the list. Templates moved to the top-left menu.
+- **Start a new file.** Choose **+ New** for Word, Excel, Slides or PDF. Choose **More formats** for other types or a custom filename.
+- **Conversions wrap around.** Swipe past JSON to reach PDF, or go back from PDF to JSON. The arrows work both ways.
+- **PDF edits cover more layouts.** Edit adjacent text fragments together, replace rotated text and work with more embedded font subsets. Supported upright scans can include margins. Changing a selected word keeps the scan resolution. Native text editing stays available if OCR fails.
+
+## Earlier appearance update in build 28
 
 Open **⋮ → Settings → Appearance** and select **Light**, **Dark**, **AMOLED** or **Auto**. This patch restores the missing paint fill. Settings renders the previous and incoming palettes together and reveals the new one from the tapped segment, without taking a full-screen bitmap. Tap another segment during the transition to start a new fill. Disabled Android animations produce an immediate change. Auto follows the system and can look identical to the current choice. The dark document pages switch is separate, so you can keep pages white in a dark interface.
 
@@ -45,8 +54,8 @@ For batches, choose a destination folder and review the verified and failed coun
 
 ## Install or update
 
-1. Choose **FileYo-3.1.1-r3-arm64-v8a.apk** from Releases for a Galaxy S25 Ultra or compatible ARM64 device running Android 12 or newer. This installer is ARM64 only. Its 92,323,027 bytes are about 92.32 decimal MB. Installed use is higher because the first Office open expands the engine locally. Leave at least 200 MB free after installation plus space for documents.
-2. Compare the APK with the release checksum using `shasum -a 256 FileYo-3.1.1-r3-arm64-v8a.apk`. Expect `07fff2e6bf3c68560c7cee9226636bdc73086bd0e19e9d016c8e74f1ba212ec2`.
+1. Choose **FileYo-3.1.1-r4-arm64-v8a.apk** from Releases for a Galaxy S25 Ultra or compatible ARM64 device running Android 12 or newer. This installer is ARM64 only. Its 92,351,483 bytes are about 92.35 decimal MB. Installed use is higher because the first Office open expands the engine locally. Leave at least 200 MB free after installation plus space for documents.
+2. Compare the APK with the release checksum using `shasum -a 256 FileYo-3.1.1-r4-arm64-v8a.apk`. Expect `edb7d4ef3a585850750e1e367cc5815072b9451eea77197d3dc42181749c022d`.
 3. Back up important work, open the APK and review Android’s prompt for the browser or file manager used. Allow that source only if trusted. Revoke the permission afterward. Keep Play Protect enabled.
 4. Choose **Update** over an older matching-signed installation of `app.folio.scan`. If Android reports a conflict, check the version and signer. Keep your existing app and private data intact. Uninstalling can erase drafts and history.
 
@@ -56,7 +65,7 @@ No account, internet permission or camera permission is required. Documents, pri
 
 If Office takes time to open, check free space and let extraction finish. Clearing the engine cache requires another extraction. If a save cannot be verified, use **Save as** in a writable local folder and reopen the result. For recognition errors, use a clear upright image and review names and amounts.
 
-## Build and test
+## Build and test the build 28 source
 
 Use Linux, JDK 17, Python 3.11+, SDK 36, Build Tools 35.0.0, NDK 28.2.13676358, XZ with the ARM64 filter and libdeflate. Set JAVA_HOME and ANDROID_HOME. The first build downloads dependencies. The [build guide](docs/BUILD.md) includes standard and compact builds, signing precautions and device checks.
 

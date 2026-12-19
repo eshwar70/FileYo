@@ -1,6 +1,6 @@
 # FileYo 3.1.1 for ARM64 Android
 
-This APK is intended for 64-bit ARM devices running Android 12 or later, including the Galaxy S25 Ultra. Install it over FileYo 3.1.0 or 3.1.1 builds 26 or 27 with the same signing certificate. Keep backups of important work.
+This APK is intended for 64-bit ARM devices running Android 12 or later, including the Galaxy S25 Ultra. Install it over FileYo 3.1.0 or 3.1.1 builds 26 through 28 with the same signing certificate. Keep backups of important work.
 
 ## First Office document
 
@@ -10,7 +10,7 @@ All engine bytes are included. No internet connection or separate download is ne
 
 Enable **Settings → Auto-save on close** to save a changed file when you press Back or close its tab. This option defaults to off. Your existing 3.0.0 setting is retained. It applies to individual files with persistent write permission. A temporary grant, protected document, recovered draft, pending annotation or conflicting change can require a decision. Finish PDF annotations with Done. Close edited tabs individually to auto-save. Use Save as for a separate copy.
 
-Home → PDF creates a blank document. For photos you already have, use Convert files → Images to PDF. OCR in the PDF text editor recognizes existing page images offline. FileYo has no camera access.
+Home → + New → PDF creates a blank document. For photos you already have, use Convert files → Images to PDF. OCR in the PDF text editor recognizes existing page images offline. FileYo has no camera access.
 
 ## Reading and deleting files
 
@@ -96,3 +96,18 @@ For important documents, first save a copy and reopen it in the intended reader.
 ## Changes in build 28
 
 Go to ⋮ → Settings → Appearance. Choose Light, Dark, AMOLED or Auto. The selected palette spreads from the button across Settings. A new selection starts a fresh fill, even during an earlier change. Auto can match the current palette. When Android animations are disabled the selection takes effect immediately.
+
+## Files first and PDF editing in build 29
+
+Open the top-left menu for Meeting notes, Monthly budget, Project update and Daily planner. Choose + New for a blank file. Use the star to toggle favorites. Tap Recent for recently closed files and open tabs. The filter icon holds document types, folders and tags. Swipe right to share or left to request deletion.
+
+PDF editing can now handle some pages with margins around an upright scan. The original scan resolution is retained when a selected word is changed. Native text remains available if the optional OCR operation fails. Adjacent text fragments can be edited as a unit. Subset font checks also consider glyphs used by the identical font on adjacent pages.
+
+Use a copy and review changes before replacing important documents. Support is limited for text inside nested drawings, outlined text, encrypted documents, rotated or tiled scans, non-Latin OCR, missing font glyphs and complex layouts. OCR is not an exact reconstruction of an original font.
+
+## Build 29
+
+- Tap **+ New** for Word, Excel, Slides or PDF. Choose **More formats** for other file types or a custom filename. The button expands into the panel over 250 ms. Android handles choosing where to save.
+- Open **Templates** from the top-left menu. Recent files are the focus of Home. Use the filter and star controls to narrow the list.
+- Swipe past JSON to return to PDF. Swipe back from PDF for JSON. The arrow buttons also wrap.
+- PDF text editing handles more split text, rotated replacements, and shared font subsets. If the file lacks a glyph, try a different font where offered. Review the saved copy before replacing the original.
