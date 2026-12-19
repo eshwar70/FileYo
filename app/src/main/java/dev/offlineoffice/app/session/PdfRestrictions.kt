@@ -17,7 +17,8 @@ internal fun restrictions(file:File):String?=RandomAccessFile(file,"r").use { in
     val bound=minOf(len,131072L).toInt()
     val tail=chunk(len-bound,bound)
     val ref=Regex("""/Encrypt\s+(\d{1,10})\s+(\d{1,5})\s+R\b""").findAll(tail).lastOrNull()
-        ?:return@use null
+        ?:return@use if(Regex("""/Encrypt\s*<<""").containsMatchIn(tail))
+            "Encryption marker found. Restrictions unknown." else null
     val header=Regex("""(?:^|[\r\n])\s*${ref.groupValues[1]}\s+${ref.groupValues[2]}\s+obj\b""")
     val section=if(header.containsMatchIn(tail))tail else chunk(0,bound)
     val start=header.findAll(section).lastOrNull()?.range?.last

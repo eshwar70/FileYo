@@ -16,6 +16,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.cancel
 
 class OfficeApp : Application() {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -27,6 +28,16 @@ class OfficeApp : Application() {
     /** Completes once the persisted tab bar has been restored. */
     val ready = CompletableDeferred<Unit>()
 
+    private var database: AppDatabase? = null
+
+    // Used by simulated processes. Android normally reclaims these at process exit.
+    override fun onTerminate() {
+        scope.cancel()
+        database?.close()
+        database = null
+        super.onTerminate()
+    }
+
     override fun onCreate() {
         super.onCreate()
         if (getProcessName().endsWith(":office")) {
@@ -36,7 +47,9 @@ class OfficeApp : Application() {
             return
         }
         settings = Settings(this)
-        val db = AppDatabase.create(this)
+        scope.launch(Dispatchers.IO) { runCatching { dev.offlineoffice.office.CompactStorage.cleanOrphans(codeCacheDir) } }
+        scope.launch(Dispatchers.IO) { runCatching { dev.offlineoffice.app.doc.pruneTempExports(cacheDir) } }
+        val db = AppDatabase.create(this).also { database = it }
         val heapMb = getSystemService(ActivityManager::class.java).largeMemoryClass
         tabs = TabManager(
             context = this,

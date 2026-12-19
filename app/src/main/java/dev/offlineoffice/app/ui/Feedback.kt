@@ -22,8 +22,27 @@ import androidx.compose.ui.unit.dp
 
 @Composable
 internal fun feedbackMotionEnabled(): Boolean {
-    val power = LocalContext.current.getSystemService(PowerManager::class.java)
-    return ValueAnimator.areAnimatorsEnabled() && power?.isPowerSaveMode != true
+    return LocalStyle.current.motion!=0 && LocalAnimationScale.current > 0f && ValueAnimator.areAnimatorsEnabled()
+}
+
+internal val LocalAnimationScale = compositionLocalOf { 1f }
+
+@Composable
+internal fun animationScale(): Float {
+    val resolver = LocalContext.current.contentResolver
+    var scale by remember(resolver) { mutableFloatStateOf(ValueAnimator.getDurationScale()) }
+    DisposableEffect(resolver) {
+        val observer = object : android.database.ContentObserver(android.os.Handler(android.os.Looper.getMainLooper())) {
+            override fun onChange(selfChange:Boolean) {
+                scale = android.provider.Settings.Global.getFloat(resolver,
+                    android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, ValueAnimator.getDurationScale())
+            }
+        }
+        resolver.registerContentObserver(android.provider.Settings.Global.getUriFor(
+            android.provider.Settings.Global.ANIMATOR_DURATION_SCALE),false,observer)
+        onDispose { resolver.unregisterContentObserver(observer) }
+    }
+    return scale
 }
 
 /** Reuse the button's own press events so scrolling or paging cancels the lift. */
@@ -46,7 +65,7 @@ internal fun LoadingShimmer(modifier: Modifier = Modifier) {
     val base = ink.copy(alpha = .09f)
     val colors = remember(ink) { listOf(base, ink.copy(alpha = .18f), base) }
     val phase = remember { Animatable(-.5f) }
-    val motion = feedbackMotionEnabled()
+    val motion = feedbackMotionEnabled() && LocalContext.current.getSystemService(PowerManager::class.java)?.isPowerSaveMode != true
     LaunchedEffect(motion) {
         phase.snapTo(-.5f)
         if (motion) repeat(3) {

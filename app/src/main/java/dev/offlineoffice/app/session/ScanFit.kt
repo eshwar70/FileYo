@@ -2,17 +2,17 @@
 package dev.offlineoffice.app.session
 
 /** Scale the replacement within its original ink box, leaving other page objects in place. */
-data class ScanFit(val face:Int?=null, val height:Int=100, val width:Int=100) {
+data class ScanFit(val face:Int?=null, val height:Int=100, val width:Int=100, val alignment:Int=0) {
     init {
         require(face==null || face in 0..11)
-        require(height in 55..100 && width in 55..100)
+        require(height in 55..100 && width in 55..100 && alignment in -1..1)
     }
     fun fit(box:FloatArray) {
         val dx=(box[2]-box[0])*(100-width)/200f
         val dy=(box[3]-box[1])*(100-height)/200f
-        box[0]+=dx
+        box[0]+=dx*(1+alignment)
         box[1]+=dy
-        box[2]-=dx
+        box[2]-=dx*(1-alignment)
         box[3]-=dy
         if(face!=null) box[4]=face.toFloat()
     }

@@ -15,7 +15,6 @@ import dev.offlineoffice.app.doc.Conversion
 import dev.offlineoffice.app.doc.convert
 import dev.offlineoffice.app.doc.compareLines
 import dev.offlineoffice.app.doc.reviewFile
-import dev.offlineoffice.app.ui.PhotoEdit
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.util.concurrent.TimeUnit
@@ -73,42 +72,20 @@ class ToolsHomeTest {
         assertTrue(diff, diff.lines().any { it.startsWith("+ ") && "Project update" in it })
     }
 
-    @Test fun rotateCropMirrorAndExportLosslessly() {
-        val colors = intArrayOf(Color.RED, Color.GREEN, Color.BLUE, Color.YELLOW, Color.CYAN, Color.MAGENTA)
-        val src = Bitmap.createBitmap(colors, 3, 2, Bitmap.Config.ARGB_8888)
-        val rotated = PhotoEdit(angle=90).render(src)
-        val stream = ByteArrayOutputStream()
-        assertTrue(rotated.compress(Bitmap.CompressFormat.PNG, 100, stream))
-        val result = BitmapFactory.decodeByteArray(stream.toByteArray(), 0, stream.size())
-        assertEquals(2, result.width)
-        assertEquals(3, result.height)
-        for (i in colors.indices) assertEquals(colors[i], result.getPixel(1-i/3, i%3))
-        val crop = PhotoEdit(x=0.34f..1f, mirror=true).render(src)
-        assertEquals(2, crop.width)
-        assertEquals(Color.BLUE, crop.getPixel(0,0))
-        assertEquals(Color.CYAN, crop.getPixel(1,1))
-        assertEquals(Color.RED, src.getPixel(0,0))
-    }
 
     @Test fun convertLocalTextAndReopenExports() = runBlocking {
         val app = RuntimeEnvironment.getApplication() as OfficeApp
         val source = Uri.parse("content://test.local/amounts.csv")
         val csv = "ID,Value\n003,\"a,b\"\n004,=1+3"
         shadowOf(app.contentResolver).registerInputStreamSupplier(source) { csv.byteInputStream() }
-        for (mode in listOf(Conversion.CSV_EXCEL,Conversion.CSV_JSON,Conversion.TEXT_WORD)) {
+        for (mode in listOf(Conversion.CSV_EXCEL,Conversion.TEXT_WORD)) {
             val file = File(app.cacheDir,"test.${mode.extension}")
             try {
-                mode.convert(app,app.tabs,listOf(source),file)
-                if (mode == Conversion.CSV_JSON) {
-                    val rows=org.json.JSONArray(file.readText())
-                    assertEquals("003",rows.getJSONArray(1).getString(0))
-                    assertEquals("a,b",rows.getJSONArray(1).getString(1))
-                } else {
-                    val result = Uri.parse("content://test.local/${file.name}")
-                    shadowOf(app.contentResolver).registerInputStreamSupplier(result) { file.inputStream() }
-                    val doc=reviewFile(app,result)
+            mode.convert(app,app.tabs,listOf(source),file)
+                val result = Uri.parse("content://test.local/${file.name}")
+                shadowOf(app.contentResolver).registerInputStreamSupplier(result) { file.inputStream() }
+                val doc=reviewFile(app,result)
                     assertTrue(doc.body, "003" in doc.body && "=1+3" in doc.body)
-                }
             } finally { file.delete() }
         }
     }
@@ -162,13 +139,7 @@ class ToolsHomeTest {
             val root = controller.get().window.decorView
             repeat(2) { settle() }
             root.draw(Canvas(Bitmap.createBitmap(root.width, root.height, Bitmap.Config.ARGB_8888)))
-            val dp = root.resources.displayMetrics.density
-            val time = SystemClock.uptimeMillis()
-            for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
-                val event = MotionEvent.obtain(time, time+action*30L, action, 180*dp, 245*dp, 0)
-                root.dispatchTouchEvent(event)
-                event.recycle()
-            }
+            assertTrue(clickLabel(root,"Tools"))
             repeat(12) { settle(); Thread.sleep(50) }
             val wm = Class.forName("android.view.WindowManagerGlobal")
             val manager = wm.getMethod("getInstance").invoke(null)
@@ -180,7 +151,8 @@ class ToolsHomeTest {
             val folder = File(System.getProperty("folio.output")).apply { mkdirs() }
             File(folder,"tools.png").outputStream().use { image.compress(Bitmap.CompressFormat.PNG,100,it) }
             val actual = labels(dialog)
-            assertTrue(actual.toString(), actual.containsAll(listOf("Compare documents", "PDF organizer", "Edit a picture")))
+            assertTrue(actual.toString(), actual.containsAll(listOf("Compare documents", "PDF organizer", "Compare pages")))
+            for (removed in listOf("Edit a picture","Quick note","Templates & mail merge","Convert by file","Inspect document","Organize slides")) assertFalse(removed, removed in actual)
         }
     }
 }

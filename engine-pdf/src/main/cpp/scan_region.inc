@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // A scan edit changes the selected pixels in a single page-sized scan. Keep the
 // original image resolution, page boxes, PDF text, drawings and annotations.
+#include "scan_bounds.h"
 namespace {
 struct ScanBitmap {
     FPDF_BITMAP value;
     ~ScanBitmap() { if (value) FPDFBitmap_Destroy(value); }
 };
-FPDF_PAGEOBJECT ScanSource(FPDF_PAGE page, bool allowText) {
+FPDF_PAGEOBJECT ScanSource(FPDF_PAGE page, bool allowText, ScanBounds* bounds=nullptr) {
     if (!page) return nullptr;
     auto m = DisplayToUser(page);
     FPDF_PAGEOBJECT image = nullptr;
@@ -20,9 +21,9 @@ FPDF_PAGEOBJECT ScanSource(FPDF_PAGE page, bool allowText) {
         m.Unmap(a.e+a.c,a.f+a.d,&x0,&y0);
         m.Unmap(a.e+a.c+a.a,a.f+a.d+a.b,&x1,&y1);
         m.Unmap(a.e,a.f,&x2,&y2);
-        if (!(fabs(x0)<0.15 && fabs(y0)<0.15 && fabs(x2)<0.15 && fabs(y1)<0.15 &&
-              fabs(x1-FPDF_GetPageWidthF(page))<0.15 && fabs(y2-FPDF_GetPageHeightF(page))<0.15))
-            return nullptr;
+        ScanBounds rect{x0,y0,x1,y2};
+        if(!rect.accepts(y1,x2,FPDF_GetPageWidthF(page),FPDF_GetPageHeightF(page),allowText)) return nullptr;
+        if(bounds) *bounds=rect;
         image=o;
     }
     return image;
@@ -49,7 +50,8 @@ bool RemoveScanWords(FPDF_PAGE page, const float* patch) {
 
 bool EditScanRegion(Document* d,FPDF_PAGE page,FPDF_BITMAP patch,const float* box,
                     uint32_t ink,const std::u16string& value) {
-    auto img=ScanSource(page,true);
+    ScanBounds bounds{};
+    auto img=ScanSource(page,true,&bounds);
     if(!img || !patch || value.size()>2048) return false;
     const float w=FPDF_GetPageWidthF(page),h=FPDF_GetPageHeightF(page);
     for(int i=0;i<9;i++) if(!std::isfinite(box[i])) return false;
@@ -75,16 +77,15 @@ bool EditScanRegion(Document* d,FPDF_PAGE page,FPDF_BITMAP patch,const float* bo
     const int pw=FPDFBitmap_GetWidth(patch),ph=FPDFBitmap_GetHeight(patch);
     if (!dest || !sample || pw<=0 || ph<=0) return false;
     const int pitch=FPDFBitmap_GetStride(replacement.value), row=FPDFBitmap_GetStride(patch);
-    const int x0=std::lround(iw*box[5]/w),x1=std::lround(iw*box[7]/w);
-    const int y0=std::lround(ih*box[6]/h),y1=std::lround(ih*box[8]/h);
-    if(x1<=x0 || y1<=y0) return false;
+    int x0,y0,x1,y1;
+    if(!bounds.pixels(box+5,iw,ih,x0,y0,x1,y1))return false;
     for(int y=0;y<int(ih);y++){
         for(int x=0;x<int(iw);x++){
             auto s=source+y*stride+x*bytes;
             auto pixel=dest+y*pitch+4*x;
             if (format==4 && s[3]!=255) return false;
             if(x>=x0 && x<x1 && y>=y0 && y<y1) {
-                auto q=sample+((y-y0)*ph/(y1-y0))*row+4*((x-x0)*pw/(x1-x0));
+                auto q=sample+(int64_t(y-y0)*ph/(y1-y0))*row+4*(int64_t(x-x0)*pw/(x1-x0));
                 pixel[0]=q[0];pixel[1]=q[1];pixel[2]=q[2];
             }else{
                 pixel[0]=s[0];pixel[1]=s[bytes==1?0:1];pixel[2]=s[bytes==1?0:2];
@@ -104,7 +105,7 @@ bool EditScanRegion(Document* d,FPDF_PAGE page,FPDF_BITMAP patch,const float* bo
         FPDFPage_InsertObject(page,obj);
         auto text=FPDFText_LoadPage(page);
         if(!text) return false;
-        bool ok=ObjectText(obj,text)==value;
+        bool ok=MatchesEdit(obj,text,value);
         FPDFText_ClosePage(text);
         if (!ok) return false;
     }

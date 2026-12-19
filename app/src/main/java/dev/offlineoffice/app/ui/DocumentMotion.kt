@@ -22,7 +22,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import dev.offlineoffice.app.data.TabEntity
 
-private class Origin {
+internal class Origin {
     var row: Rect? = null
     var tappedAt = 0L
     var viewport = Rect.Zero
@@ -30,7 +30,7 @@ private class Origin {
     var index = -1
 }
 
-private val LocalOrigin = staticCompositionLocalOf<Origin?> { null }
+internal val LocalOrigin = staticCompositionLocalOf<Origin?> { null }
 
 @Composable
 internal fun Modifier.documentOrigin(action: () -> Unit): Modifier {
@@ -61,8 +61,11 @@ internal fun DocumentMotion(active: TabEntity?, index: Int, content: @Composable
         origin.index = index
         if (active != null) origin.row = destination
     }
-    LaunchedEffect(progress) {
-        if (enabled) progress.animateTo(1f, tween(if (switch) 215 else 285))
+    val duration=LocalStyle.current.ms(if(switch) 180 else if(active==null) 240 else 280)
+    val corners = remember { RoundedCornerShape(24.dp) }
+    val closing by remember(progress) { derivedStateOf { progress.value < 1f } }
+    LaunchedEffect(progress,enabled,duration) {
+        if (enabled) progress.animateTo(1f, tween(duration)) else progress.snapTo(1f)
     }
     Box(Modifier.fillMaxSize().onGloballyPositioned { origin.viewport = it.boundsInRoot() }) {
         val moving = Modifier.graphicsLayer {
@@ -88,7 +91,7 @@ internal fun DocumentMotion(active: TabEntity?, index: Int, content: @Composable
                 scaleY = 1f - (1f - height / size.height.coerceAtLeast(1f)) * collapse
                 alpha = (1f - collapse * collapse * collapse).coerceIn(0f,1f)
                 if (collapse > 0f) {
-                    shape = RoundedCornerShape(24.dp)
+                    shape = corners
                     clip = true
                 }
             }
@@ -97,7 +100,7 @@ internal fun DocumentMotion(active: TabEntity?, index: Int, content: @Composable
             Box(if (active == null) Modifier.fillMaxSize() else moving.fillMaxSize()) { content() }
         }
         // The old session may already be closed. Never keep its views or native pages alive.
-        if (active == null && previous != null && progress.value < 1f) {
+        if (active == null && previous != null && closing) {
             Surface(moving.fillMaxSize().clearAndSetSemantics { }, color = MaterialTheme.colorScheme.surfaceContainer) {
                 Row(Modifier.padding(24.dp), verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -114,9 +117,11 @@ internal fun ErrorNotice(message: String, modifier: Modifier = Modifier) {
     val view = LocalView.current
     val offset = remember { Animatable(0f) }
     val enabled = feedbackMotionEnabled()
-    LaunchedEffect(message) {
+    val haptic=LocalStyle.current.haptic
+    LaunchedEffect(message,enabled) {
+        offset.snapTo(0f)
         if (enabled) {
-            view.performHapticFeedback(HapticFeedbackConstants.REJECT)
+            if(haptic) view.performHapticFeedback(HapticFeedbackConstants.REJECT)
             offset.animateTo(0f, keyframes {
                 durationMillis = 235
                 (-5f) at 42

@@ -14,6 +14,8 @@ class ExactImagesTest {
         assertTrue(hint.orEmpty().contains("editing"))
         f.writeText("trailer << /Encrypt 6 0 R >>")
         assertTrue(dev.offlineoffice.app.session.restrictions(f).orEmpty().contains("unknown"))
+        f.writeText("trailer << /Encrypt<< /Filter /Standard >> >>")
+        assertTrue(dev.offlineoffice.app.session.restrictions(f).orEmpty().contains("unknown"))
         f.writeText("/EncryptMetadata false")
         assertNull(dev.offlineoffice.app.session.restrictions(f))
     }

@@ -9,6 +9,6 @@ dir=third_party/packed/assets
 mkdir -p "$dir"
 tmp=$(mktemp "$dir/.engine.XXXXXXXX")
 trap 'rm -f -- "$tmp"' EXIT
-xz -c --check=crc64 --arm64 --lzma2=preset=9 "$input" >"$tmp"
+xz -c --check=crc64 --arm64 --lzma2=preset=9,lc=2,lp=2,pb=2 "$input" >"$tmp"
 xz -dc "$tmp" | cmp "$input" -
 mv "$tmp" "$dir/office-engine.xz"

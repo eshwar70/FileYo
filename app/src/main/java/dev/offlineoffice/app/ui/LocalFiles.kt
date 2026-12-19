@@ -82,9 +82,9 @@ internal fun folderKey(uri:Uri):String? {
                 val file=File(dir,"liblo-native-code.so")
                 val partial=File(dir,"engine.partial")
                 when{
-                    file.length()==161887232L->"Office is cached on this device. Opening your document…"
-                    partial.exists()->"Preparing Office · ${(partial.length()*100/161887232L).coerceIn(0,99)}% · first use only"
-                    else->"Allow 200 MB free for the first offline launch. Later opens reuse the verified cache."
+                    file.length()==161887232L->"Verifying Office…"
+                    partial.exists()->"Preparing Office · ${(partial.length()*100/161887232L).coerceIn(0,99)}%"
+                    else->"Allow 200 MB free to open Office. Temporary engine space is released when the editor process exits."
                 }
             }
             delay(400)

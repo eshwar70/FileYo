@@ -52,7 +52,7 @@ import java.util.Locale
  * again, or Tune, to change its colour and thickness.
  */
 @Composable
-fun PenBar(hint: String, onDone: () -> Unit) {
+fun PenBar(hint: String, onDone: () -> Unit, state: PdfViewerState) {
     val pens by PenStore.pens.collectAsState()
     val selected by PenStore.selected.collectAsState()
     var editing by remember { mutableStateOf<Int?>(null) }
@@ -63,6 +63,11 @@ fun PenBar(hint: String, onDone: () -> Unit) {
             TextButton(onClick = onDone) { Text("Done") }
         }
         Row(Modifier.horizontalScroll(rememberScrollState()).padding(bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (state.drawTool == DrawTool.INK) {
+                androidx.compose.material3.FilterChip(
+                    selected = state.stylusOnly, onClick = { state.stylusOnly = !state.stylusOnly },
+                    label = { Text("Pen only") })
+            }
             pens.forEachIndexed { slot, pen ->
                 val chosen = slot == selected
                 Box(

@@ -131,6 +131,18 @@ class CarouselHomeTest : MotionFixture(){
             }
             image(dialog,"output-pdf")
             label("Create PDF")
+            tap("Back")
+            label("Create PNG")
+            tap("Next")
+            label("Create PDF")
+            val wrapView=checkNotNull(compose(dialog)).first
+            touch(wrapView,wrapView.width*.22f,wrapView.height*.68f,dx=wrapView.width*.62f)
+            repeat(4){idle()}
+            label("Create PNG")
+            touch(wrapView,wrapView.width*.76f,wrapView.height*.68f,dx=-wrapView.width*.62f)
+            repeat(4){idle()}
+            label("Create PDF")
+            assertTrue(chosen.isEmpty())
             val view=checkNotNull(compose(dialog)).first
             touch(view,view.width*.76f,view.height*.68f,dx=-view.width*.63f)
             repeat(6){idle()}

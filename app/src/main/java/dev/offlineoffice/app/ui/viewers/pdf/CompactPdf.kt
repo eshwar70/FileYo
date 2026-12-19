@@ -7,6 +7,7 @@ import java.text.DecimalFormat
 import java.text.DecimalFormatSymbols
 import java.util.Locale
 
+internal data class InputBox(val left:Float,val top:Float,val right:Float,val bottom:Float,val checkbox:Boolean)
 internal data class ExportWord(val text: String, val left: Int, val top: Int, val right: Int, val bottom: Int)
 internal data class ExportPage(
     val image: File, val width: Int, val height: Int, val words: List<ExportWord>,
@@ -23,10 +24,15 @@ internal object CompactPdf {
         fun put(s: String) = put(s.toByteArray(Charsets.ISO_8859_1))
     }
 
-    fun write(pages: List<ExportPage>, target: File): LongArray {
+    fun write(pages: List<ExportPage>, target: File, boxes:List<InputBox> = emptyList()): LongArray {
         val imageStarts = LongArray(pages.size)
         require(pages.isNotEmpty())
-        val offsets = LongArray(4 + 3 * pages.size)
+        require(boxes.isEmpty() || (pages.size==1 && !pages.first().lossless && boxes.size<=30))
+        val base = 4 + 3 * pages.size
+        val offsets = LongArray(base + boxes.size + if(boxes.isEmpty()) 0 else 2)
+        val refs=boxes.indices.joinToString(" "){"${it+base} 0 R"}
+        val form=if(boxes.isEmpty())"" else "/AcroForm << /Fields [$refs] /DA (/Helv 11 Tf 0 g) /DR << /Font << /Helv 3 0 R >> >> >> "
+        val annots=if(boxes.isEmpty())"" else "/Annots [$refs] "
         val numbers = DecimalFormat("0.####", DecimalFormatSymbols(Locale.US))
         fun n(x: Double) = numbers.format(x)
         target.outputStream().buffered(65536).use { output ->
@@ -34,7 +40,7 @@ internal object CompactPdf {
                 fun start(id: Int) { offsets[id] = position; put("$id 0 obj\n") }
                 put("%PDF-1.5\n%âãÏÓ\n")
                 start(1)
-                put("<< /Type /Catalog /Pages 2 0 R >>\nendobj\n")
+                put("<< /Type /Catalog /Pages 2 0 R ${form}>>\nendobj\n")
                 start(2)
                 put("<< /Type /Pages /Count ${pages.size} /Kids [")
                 pages.indices.forEach { put("${4 + it * 3} 0 R ") }
@@ -54,7 +60,7 @@ internal object CompactPdf {
                     start(id)
                     put("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 $w $h] " +
                         "/Resources << /Font << /F 3 0 R >> /XObject << /Im ${id+1} 0 R >> >> " +
-                        "/Contents ${id+2} 0 R >>\nendobj\n")
+                        "${annots}/Contents ${id+2} 0 R >>\nendobj\n")
                     start(id + 1)
                     val length = image.length()
                     put("<< /Type /XObject /Subtype /Image /Width $width /Height $height /ColorSpace /DeviceRGB " +
@@ -85,6 +91,26 @@ internal object CompactPdf {
                     put("<< /Length ${content.length} >>\nstream\n")
                     put(content)
                     put("endstream\nendobj\n")
+                }
+                if(boxes.isNotEmpty()) {
+                    val sheet=pages.single()
+                    val w=sheet.widthPt.toDouble()
+                    val h=sheet.heightPt.toDouble()
+                    val off=base+boxes.size
+                    boxes.forEachIndexed { i,b ->
+                        require(b.left>=0 && b.top>=0 && b.right<=1 && b.bottom<=1 && b.right>b.left && b.bottom>b.top)
+                        val rect="${n(w*b.left)} ${n(h*(1-b.bottom))} ${n(w*b.right)} ${n(h*(1-b.top))}"
+                        start(base+i)
+                        val kind=if(b.checkbox) "/FT /Btn /V /Off /AS /Off /AP << /N << /Off $off 0 R /Yes ${off+1} 0 R >> >>"
+                            else "/FT /Tx /DA (/Helv 0 Tf 0 g) /V ()"
+                        put("<< /Type /Annot /Subtype /Widget /F 4 /P 4 0 R /Rect [$rect] /T (Field${i+1}) $kind /MK << /BC [0 0.38 0.35] >> /BS << /W 1 >> >>\nendobj\n")
+                    }
+                    for(i in 0..1) {
+                        val tick=if(i==1)"0 0.38 0.35 RG 2 w 3 9 m 8 4 l 17 16 l S\n" else ""
+                        val drawing="0 0.38 0.35 RG 1 w 0.5 0.5 19 19 re S\n$tick"
+                        start(off+i)
+                        put("<< /Type /XObject /Subtype /Form /BBox [0 0 20 20] /Resources << >> /Length ${drawing.length} >>\nstream\n${drawing}endstream\nendobj\n")
+                    }
                 }
                 val xref = position
                 put("xref\n0 ${offsets.size}\n0000000000 65535 f \n")

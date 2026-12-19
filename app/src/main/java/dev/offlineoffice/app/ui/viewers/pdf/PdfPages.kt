@@ -2,6 +2,11 @@
 package dev.offlineoffice.app.ui.viewers.pdf
 
 import android.graphics.Bitmap
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.zIndex
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -86,6 +91,9 @@ fun PagesSheet(session: PdfSession, current: Int, onPick: (Int) -> Unit, onDismi
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val revision by session.revision.collectAsState()
+    var dragged by remember(revision) { mutableStateOf<Int?>(null) }
+    var hovered by remember(revision) { mutableStateOf<Int?>(null) }
+    var shift by remember(revision) { mutableStateOf(Offset.Zero) }
     val selected = remember { mutableStateListOf<Int>() }
     var selecting by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
@@ -93,6 +101,7 @@ fun PagesSheet(session: PdfSession, current: Int, onPick: (Int) -> Unit, onDismi
     var busy by remember { mutableStateOf(false) }
     var savingImages by remember { mutableStateOf<List<Int>?>(null) }
     var showInsert by remember { mutableStateOf(false) }
+    var review by remember(revision) { mutableStateOf(false) }
     val pageCount = session.pageSizes.size
     val grid = rememberLazyGridState(current.coerceIn(0, (pageCount - 1).coerceAtLeast(0)))
     val after = (selected.maxOrNull() ?: current).coerceIn(0, (pageCount - 1).coerceAtLeast(0))
@@ -225,6 +234,18 @@ fun PagesSheet(session: PdfSession, current: Int, onPick: (Int) -> Unit, onDismi
                         IconButton(onClick = onDismiss, enabled = !busy) { Icon(Icons.Outlined.Close, "Close") }
                     }
                 }
+                if (!selecting && !busy) TextButton(onClick={review=true},modifier=Modifier.padding(start=8.dp)) {
+                    Text("Find blank and duplicate pages")
+                }
+                if (review) {
+                    val sizes=session.pageSizes
+                    PageAuditDialog(close={review=false},reveal={ review=false; onPick(it) }) { progress ->
+                        findPageFlags(sizes.size,{sizes[it]},progress) { i,w,h ->
+                            check(session.revision.value==revision)
+                            session.renderRegion(i,w,h,0,0,w,h)
+                        }
+                    }
+                }
                 if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
                 if (selecting) {
                     val sorted = selected.sorted()
@@ -260,7 +281,7 @@ fun PagesSheet(session: PdfSession, current: Int, onPick: (Int) -> Unit, onDismi
                         }
                     }
                     Text(
-                        "Tap pages to select them.",
+                        if (hovered!=null) "Drop at position ${(hovered ?: 0)+1}" else "Tap to select. Hold and drag a page to move it.",
                         Modifier.padding(horizontal = 16.dp),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -274,6 +295,44 @@ fun PagesSheet(session: PdfSession, current: Int, onPick: (Int) -> Unit, onDismi
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     items(pageCount) { index ->
+                        val lifted=dragged==index
+                        val mark=if(hovered==index && !lifted) Modifier.border(2.dp,MaterialTheme.colorScheme.primary)
+                            else Modifier
+                        Box(mark.zIndex(if(lifted) 1f else 0f).pointerInput(index,selecting,busy,revision) {
+                            if(!selecting || busy) return@pointerInput
+                            var origin=Offset.Zero
+                            fun reset() { dragged=null; hovered=null; shift=Offset.Zero }
+                            detectDragGesturesAfterLongPress(
+                                onDragStart={ point ->
+                                    val item=grid.layoutInfo.visibleItemsInfo.firstOrNull{it.index==index}
+                                    if(item!=null) {
+                                        origin=point+Offset(item.offset.x.toFloat(),item.offset.y.toFloat())
+                                        dragged=index
+                                    }
+                                },
+                                onDragCancel={reset()},
+                                onDragEnd={
+                                    val dest=hovered
+                                    val active=dragged==index
+                                    reset()
+                                    if(active && dest!=null && dest!=index && revision==session.revision.value)
+                                        run("Page moved",dest){session.movePages(listOf(index),dest)}
+                                }
+                            ){change,delta->
+                                change.consume()
+                                shift+=delta
+                                val at=origin+shift
+                                hovered=grid.layoutInfo.visibleItemsInfo.firstOrNull{
+                                    at.x>=it.offset.x && at.x<it.offset.x+it.size.width &&
+                                    at.y>=it.offset.y && at.y<it.offset.y+it.size.height
+                                }?.index
+                            }
+                        }.graphicsLayer {
+                            if(lifted){
+                                translationX=shift.x;translationY=shift.y
+                                scaleX=1.04f;scaleY=1.04f;shadowElevation=10.dp.toPx()
+                            }
+                        }) {
                         Thumbnail(
                             session, index, revision,
                             current = index == current,
@@ -286,13 +345,14 @@ fun PagesSheet(session: PdfSession, current: Int, onPick: (Int) -> Unit, onDismi
                                     else -> selected.add(index)
                                 }
                             },
-                            onLongClick = {
-                                if (!busy) {
+                            onLongClick = if(selecting) null else ({
+                                if (!busy && !selecting) {
                                     selecting = true
                                     if (index !in selected) selected.add(index)
                                 }
-                            },
+                            }),
                         )
+                        }
                     }
                 }
             }
@@ -356,7 +416,7 @@ private fun Thumbnail(
     current: Boolean,
     checked: Boolean,
     onClick: () -> Unit,
-    onLongClick: () -> Unit,
+    onLongClick: (() -> Unit)?,
 ) {
     val size = session.pageSizes[index]
     val bitmap by produceState<Bitmap?>(null, index, revision) {

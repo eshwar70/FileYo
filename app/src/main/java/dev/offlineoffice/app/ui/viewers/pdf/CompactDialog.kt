@@ -23,11 +23,51 @@ import dev.offlineoffice.app.session.PdfSession
 import dev.offlineoffice.app.session.recognize
 import kotlinx.coroutines.*
 import java.io.File
+import android.os.ParcelFileDescriptor
+import dev.offlineoffice.pdf.PdfDocument
 import java.util.Locale
 import kotlin.math.roundToInt
 
 private data class CompactResult(val file: File, val preview: Bitmap, val revision: Int, val words: Int, val exact:Boolean, val lowest:Long)
 private fun mb(bytes: Long) = String.format(Locale.US, "%.2f MB", bytes / 1e6)
+
+/** Repack incremental revisions using the PDF engine without rasterizing or running OCR. */
+private suspend fun compactObjects(session:PdfSession,dir:File,page:Int,progress:(String)->Unit):CompactResult {
+    val revision=session.revision.value
+    fun current()=check(revision==session.revision.value && !session.prefersSaveAsNew && session.marks.value.isEmpty()){
+        "Use an unsigned, unprotected document with no pending edits."
+    }
+    current()
+    check(dir.usableSpace>session.sourceBytes*3+16_777_216L){"Not enough storage to verify a copy."}
+    val source=File(dir,"input.pdf")
+    val target=File(dir,"compact.pdf")
+    fun open(file:File)=ParcelFileDescriptor.open(file,ParcelFileDescriptor.MODE_READ_ONLY).use { PdfDocument.open(it) }
+    progress("Repacking PDF objects…")
+    session.writeTo(source)
+    val preview=open(source).use { original ->
+        check(original.pageCount==session.pageSizes.size){"Cannot safely repack this PDF."}
+        original.saveTo(target,false)
+        open(target).use { copy ->
+            check(copy.pageCount==original.pageCount && copy.formType==original.formType){"Form structure changed. Copy blocked."}
+            for(index in 0 until original.pageCount){
+                currentCoroutineContext().ensureActive()
+                current()
+                progress("Verifying page ${index+1} of ${copy.pageCount}…")
+                check(copy.pageSize(index)==original.pageSize(index) &&
+                    copy.pageText(index)==original.pageText(index) &&
+                    copy.formFields(index)==original.formFields(index) &&
+                    copy.highlights(index)==original.highlights(index)){"Page ${index+1} changed. Copy blocked."}
+            }
+            val size=copy.pageSize(page)
+            val ratio=1600f/maxOf(size.width,size.height)
+            Bitmap.createBitmap((size.width*ratio).roundToInt().coerceAtLeast(1),
+                (size.height*ratio).roundToInt().coerceAtLeast(1),Bitmap.Config.ARGB_8888).also { copy.render(page,it) }
+        }
+    }
+    source.delete()
+    current()
+    return CompactResult(target,preview,revision,0,false,target.length())
+}
 
 private suspend fun prepareCopy(
     session: PdfSession, dir: File, limit: Long, searchable: Boolean, lossless: Boolean, page: Int,
@@ -101,11 +141,14 @@ private fun publish(context: Context, session: PdfSession, prepared: CompactResu
     publishPdf(context,prepared.file,session.documentName.substringBeforeLast('.').take(65)+"-compact.pdf")
 }
 
-internal fun publishPdf(context: Context, file: File, name: String) {
+internal fun publishPdf(context: Context, file: File, name: String) =
+    publishVerified(context,file,name,"application/pdf")
+
+internal fun publishVerified(context: Context, file: File, name: String, mime:String) {
     val resolver = context.contentResolver
     val values = ContentValues().apply {
         put(MediaStore.MediaColumns.DISPLAY_NAME, name)
-        put(MediaStore.MediaColumns.MIME_TYPE, "application/pdf")
+        put(MediaStore.MediaColumns.MIME_TYPE, mime)
         put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS+"/FileYo")
         put(MediaStore.MediaColumns.IS_PENDING,1)
     }
@@ -127,6 +170,7 @@ internal fun CompactDialog(state: PdfViewerState, flatten:Boolean, dismiss: () -
     val session = state.session
     var goal by remember { mutableIntStateOf(2) }
     var searchable by remember { mutableStateOf(false) }
+    var interactive by remember { mutableStateOf(!flatten && !session.prefersSaveAsNew) }
     var lossless by remember { mutableStateOf(flatten) }
     var result by remember { mutableStateOf<CompactResult?>(null) }
     var progress by remember { mutableStateOf<String?>(null) }
@@ -151,7 +195,8 @@ internal fun CompactDialog(state: PdfViewerState, flatten:Boolean, dismiss: () -
                     result = withContext(Dispatchers.IO) {
                         val dir = java.nio.file.Files.createTempDirectory(context.cacheDir.toPath(),"compact-").toFile()
                         folder = dir
-                        prepareCopy(session,dir,goal*1000000L,searchable,lossless,page) { progress = it }
+                        if(interactive) compactObjects(session,dir,page){ progress=it }
+                        else prepareCopy(session,dir,goal*1000000L,searchable,lossless,page) { progress = it }
                     }
                     folder = null
                 } else {
@@ -170,10 +215,16 @@ internal fun CompactDialog(state: PdfViewerState, flatten:Boolean, dismiss: () -
         title = { Text("Compress or flatten") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)) {
-                Text("Creates an unprotected image PDF in Downloads/FileYo. Forms, links, original text and signatures lose their functionality. Check fine print before sharing.",style=MaterialTheme.typography.bodySmall)
+                if(!session.prefersSaveAsNew && result==null && progress==null) Row(verticalAlignment=Alignment.CenterVertically){
+                    Checkbox(interactive,{interactive=it})
+                    Text("Keep interactive objects")
+                }
+                if(interactive) Text("Repack without flattening. Checks text, fields, highlights and page sizes. Savings depend on prior revisions. Review links and complex features before sharing.",style=MaterialTheme.typography.bodySmall)
+                else Text("Creates an unprotected image PDF in Downloads/FileYo. Forms, links, original text and signatures lose their functionality. Check fine print before sharing.",style=MaterialTheme.typography.bodySmall)
                 val prepared = result
                 when {
                     progress != null -> { Text(progress.orEmpty()); LinearProgressIndicator(Modifier.fillMaxWidth()) }
+                    prepared == null && interactive -> Unit
                     prepared == null -> {
                         Row(verticalAlignment=Alignment.CenterVertically) {
                             Checkbox(lossless,{lossless=it})
@@ -192,14 +243,14 @@ internal fun CompactDialog(state: PdfViewerState, flatten:Boolean, dismiss: () -
                     }
                     else -> {
                         Text("Original ${mb(session.sourceBytes)} · Copy ${mb(prepared.file.length())}")
-                        if(searchable && lossless) Text(if(prepared.exact)"Original photo streams retained byte for byte." else "Original streams could not be reused. Preview rendered pages at 2,400 pixels.",style=MaterialTheme.typography.bodySmall)
+                        if(!interactive && searchable && lossless) Text(if(prepared.exact)"Original photo streams retained byte for byte." else "Original streams could not be reused. Preview rendered pages at 2,400 pixels.",style=MaterialTheme.typography.bodySmall)
                         if(session.passwordProtected) Row(verticalAlignment=Alignment.CenterVertically){
                             Checkbox(consent,{consent=it})
                             Text("I agree to create an unencrypted copy.")
                         }
-                        if (!lossless && prepared.file.length()>goal*1000000L) Text("Above target. Smallest measured size is ${mb(prepared.lowest)}.",color=MaterialTheme.colorScheme.error)
+                        if (!interactive && !lossless && prepared.file.length()>goal*1000000L) Text("Above target. Smallest measured size is ${mb(prepared.lowest)}.",color=MaterialTheme.colorScheme.error)
                         if (prepared.file.length()>=session.sourceBytes) Text("The original is smaller. Consider keeping it.",color=MaterialTheme.colorScheme.error)
-                        if (searchable) Text(if (prepared.words==0) "No words detected" else "${prepared.words} words detected. Search may miss unsupported characters.")
+                        if (!interactive && searchable) Text(if (prepared.words==0) "No words detected" else "${prepared.words} words detected. Search may miss unsupported characters.")
                         Text("Preview · page ${page+1}")
                         var zoom by remember(prepared){mutableStateOf(false)}
                         TextButton({zoom=!zoom}){Text(if(zoom)"Fit page" else "Inspect details")}

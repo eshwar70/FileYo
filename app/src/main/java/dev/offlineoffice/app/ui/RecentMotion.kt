@@ -43,11 +43,17 @@ internal fun RecentMotion(modifier:Modifier,index:Int,count:Int,share:()->Unit,d
     var dy by remember{mutableFloatStateOf(0f)}
     var raised by remember{mutableStateOf(false)}
     var swiping by remember{mutableStateOf(false)}
-    val shift by animateFloatAsState(dx,if(swiping)snap() else spring(stiffness=500f),label="slide")
-    val lift by animateFloatAsState(if(raised)1f else 0f,tween(160),label="lift")
+    // While a finger is down, update the layer directly. Going through
+    // animate*AsState for every event was one frame behind the pointer.
+    val motion=feedbackMotionEnabled()
+    val style=LocalStyle.current
+    val direction by remember{derivedStateOf{dx.compareTo(0f)}}
+    val rounded=remember{RoundedCornerShape(16.dp)}
+    var rebound by remember{mutableStateOf<kotlinx.coroutines.Job?>(null)}
+    val lift by animateFloatAsState(if(raised)1f else 0f,tween(if(motion)style.ms(160) else 0),label="lift")
     val scope=rememberCoroutineScope()
     var settling by remember{mutableStateOf<kotlinx.coroutines.Job?>(null)}
-    val gap by animateFloatAsState(drag.offset(index),if(drag.source<0)snap() else tween(165),label="gap")
+    val gap by animateFloatAsState(drag.offset(index),if(!motion || drag.source<0)snap() else tween(style.ms(165)),label="gap")
     val move by rememberUpdatedState(reorder)
     val send by rememberUpdatedState(share)
     val remove by rememberUpdatedState(delete)
@@ -58,7 +64,7 @@ internal fun RecentMotion(modifier:Modifier,index:Int,count:Int,share:()->Unit,d
             if(index>0)add(CustomAccessibilityAction("Move up"){move(index-1);true})
             if(index<count-1)add(CustomAccessibilityAction("Move down"){move(index+1);true})
         }
-    }.pointerInput(index,count,drag){
+    }.pointerInput(index,count,drag,motion){
         // One recognizer. Yield early vertical movement to the scrolling list.
         val slop=viewConfiguration.touchSlop
         val hold=viewConfiguration.longPressTimeoutMillis
@@ -66,6 +72,8 @@ internal fun RecentMotion(modifier:Modifier,index:Int,count:Int,share:()->Unit,d
             val owner=this
             awaitEachGesture {
                 val down=awaitFirstDown(requireUnconsumed=false)
+                rebound?.cancel()
+                dx=0f
                 val width=size.width
                 val height=size.height
                 fun liftRow(){
@@ -122,29 +130,32 @@ internal fun RecentMotion(modifier:Modifier,index:Int,count:Int,share:()->Unit,d
                         drag.destination=-1
                         // The drop commits the new list position in this frame.
                         dy-=(target-index)*height
-                        if(dy!=0f)settling=scope.launch {
+                        if(!motion)dy=0f else if(dy!=0f)settling=scope.launch {
                             animate(dy,0f,animationSpec=spring(dampingRatio=1f,stiffness=460f)){value,_->dy=value}
                         }
                     }
-                    swiping=false;raised=false;dx=0f
+                    swiping=false;raised=false
+                    if(!motion)dx=0f else if(dx!=0f)rebound=scope.launch {
+                        animate(dx,0f,animationSpec=spring(dampingRatio=1f,stiffness=600f)){value,_->dx=value}
+                    }
                 }
                 when(action){1->send();-1->remove();else->if(target!=index)move(target)}
             }
         }
     }.padding(horizontal=14.dp,vertical=4.dp)){
-        if(abs(shift)>1f){
-            Surface(Modifier.matchParentSize(),shape=RoundedCornerShape(16.dp),color=if(shift>0)MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error){
-                Box(Modifier.fillMaxSize().padding(horizontal=18.dp),contentAlignment=if(shift>0)Alignment.CenterStart else Alignment.CenterEnd){
-                    Text(if(shift>0)"Share" else "Delete")
+        if(direction!=0){
+            Surface(Modifier.matchParentSize(),shape=rounded,color=if(direction>0)MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error){
+                Box(Modifier.fillMaxSize().padding(horizontal=18.dp),contentAlignment=if(direction>0)Alignment.CenterStart else Alignment.CenterEnd){
+                    Text(if(direction>0)"Share" else "Delete")
                 }
             }
         }
         Box(Modifier.graphicsLayer{
-            translationX=shift;translationY=dy+if(drag.source<0)0f else gap
+            translationX=dx;translationY=dy+if(drag.source<0)0f else gap
             scaleX=1f+.036f*lift;scaleY=1f+.045f*lift
             rotationZ=1.45f*lift
             shadowElevation=lift*20.dp.toPx()
-            shape=RoundedCornerShape(16.dp)
+            shape=rounded
             clip=lift>0f
         }){content()}
     }

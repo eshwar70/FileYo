@@ -23,11 +23,6 @@ class ImportOptionsTest {
         assertEquals("\"a,b\"",csvCell("a,b"))
         assertEquals("\"x\"\"y\"",csvCell("x\"y"))
     }
-    @Test fun letterRange() {
-        val m=LetterMerge.parse("Name\nA\nB\nC")
-        assertEquals(listOf("B","C","A"),m.select("2-3,1,2").letters("{{Name}}"))
-        assertTrue(runCatching{m.select("0-3")}.isFailure)
-    }
     @Test fun wordTableAndHeading(){
         val f=File.createTempFile("doc",".docx")
         try {

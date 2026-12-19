@@ -131,6 +131,7 @@ internal fun RedactDialog(state:PdfViewerState, dismiss:()->Unit) {
                         publishPdf(context,copy,"Clean-copy.pdf")
                     } finally { dir.deleteRecursively() }
                 }
+                dev.offlineoffice.app.ui.savedFile(context)
                 state.showMessage("New copy saved in Downloads/FileYo")
                 dismiss()
             } catch(e:CancellationException) { throw e }
@@ -206,7 +207,7 @@ internal fun RedactDialog(state:PdfViewerState, dismiss:()->Unit) {
 }
 
 @Composable
-private fun MaskCanvas(bitmap: Bitmap, edit:Cleanup, crop:Boolean, apply:(Mask)->Unit) {
+internal fun MaskCanvas(bitmap: Bitmap, edit:Cleanup, crop:Boolean, form:Boolean=false, apply:(Mask)->Unit) {
     val image=remember(bitmap) { bitmap.asImageBitmap() }
     val commit by rememberUpdatedState(apply)
     var draft by remember(bitmap,crop) { mutableStateOf<Mask?>(null) }
@@ -235,7 +236,7 @@ private fun MaskCanvas(bitmap: Bitmap, edit:Cleanup, crop:Boolean, apply:(Mask)-
         drawImage(image,dstSize=IntSize(size.width.toInt(),size.height.toInt()))
         fun origin(m:Mask)=Offset(m.x*size.width,m.y*size.height)
         fun extent(m:Mask)=Size((m.x2-m.x)*size.width,(m.y2-m.y)*size.height)
-        for(box in edit.masks) drawRect(Color.Black,origin(box),extent(box))
+        for(box in edit.masks) drawRect(if(form) Color(0x88008866) else Color.Black,origin(box),extent(box))
         edit.crop?.let { drawRect(Color(0xff008866),origin(it),extent(it),style=Stroke(5f)) }
         draft?.let { drawRect(if(crop) Color(0x66008866) else Color.Black,origin(it),extent(it)) }
     }

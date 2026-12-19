@@ -14,8 +14,9 @@ internal data class BatchFailure(val uri: Uri, val message: String)
 /** Create new items only. Complete and verify a started write before observing cancellation. */
 internal suspend fun Conversion.convertBatch(
     context: Context, tabs: TabManager, input: List<Uri>, folder: Uri,
-    report: (String) -> Unit, failed: (BatchFailure) -> Unit, saved: () -> Unit, photos: PhotoOptions = PhotoOptions(), options: TableImport = TableImport()
+    report: (String) -> Unit, failed: (BatchFailure) -> Unit, saved: () -> Unit, photos: PhotoOptions = PhotoOptions(), options: TableImport = TableImport(), protectedSources: List<Uri> = input
 ) {
+    val logAllowed=context.canLogConversion()
     val access = FileAccess(context)
     val parent = DocumentsContract.buildDocumentUriUsingTree(folder, DocumentsContract.getTreeDocumentId(folder))
     for ((index, uri) in input.withIndex()) {
@@ -38,7 +39,7 @@ internal suspend fun Conversion.convertBatch(
                     val resolver = context.contentResolver
                     val target = DocumentsContract.createDocument(resolver,parent,mime,outputName)
                         ?: throw IOException("Cannot create a new file in this folder")
-                    check(target !in input && tabs.tabs.value.none { it.uri == target.toString() })
+                    check(target !in protectedSources && target !in input && tabs.tabs.value.none { it.uri == target.toString() })
                     try {
                         access.safeWrite(target,file)
                     } catch (e: Exception) {
@@ -46,6 +47,7 @@ internal suspend fun Conversion.convertBatch(
                         throw e
                     }
                 }
+                if(logAllowed)context.logConversion(this@convertBatch)
                 saved()
             }
         } catch (e: TimeoutCancellationException) {

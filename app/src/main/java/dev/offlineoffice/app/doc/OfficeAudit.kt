@@ -7,9 +7,14 @@ internal fun formulaInputs(value:String):List<String>{
     return cellAddress.findAll(formula).map{it.value.replace("$","")}.distinct().take(24).toList()
 }
 internal fun changeWarnings(left:String,right:String):String {
+    val labels=listOf("Saved page count","Referenced fonts","Sheets","Slides","Section geometry",
+        "Header or footer","Footnotes","Slide geometry","Media","Macros","Signature data","External links",
+        "Pivots","Charts","Comments","Embedded objects","Named range","Filter","Missing slide media",
+        "Possible text overflow","Dense slide","Possible Android fallback")
+    val counts=Regex("""^\d+ (?:formulas|tracked revisions)\b""")
     fun entries(body:String)=body.lineSequence().filter{line->
-        listOf("Saved page count","Referenced fonts","Sheets ·","Slides ·","Section geometry","Header or footer","Footnotes","Slide geometry","Media ·").any{line.startsWith(it)}
-    }.toSet()
+        labels.any{line.startsWith("$it ·")} || counts.containsMatchIn(line)
+    }.groupingBy{it}.eachCount().map{(line,count)->if(count==1)line else "$count × $line"}.toSet()
     val a=entries(left);val b=entries(right)
     return if(a==b)"" else buildString{
         appendLine("Check layout changes before saving")
@@ -37,4 +42,39 @@ internal fun evidence(value:String):String{
         "${page}$confidence\nLine ${index+1} · ${line.take(280)}"
     }.take(80).toList()
     return if(result.isEmpty())"No matching dates, amounts or contact labels." else "Rule-based matches. Check original values.\n"+result.joinToString("\n\n")
+}
+
+/** Same-sheet review graph. Never execute workbook formulas. */
+internal fun dependencyLoops(graph:Map<String,List<String>>):List<String>{
+    val complete=hashSetOf<String>()
+    val active=linkedSetOf<String>()
+    val loops=mutableListOf<String>()
+    fun visit(key:String){
+        if(key in complete || key !in graph || loops.size>=12)return
+        if(key in active){
+            val cycle=active.dropWhile{it!=key}
+            if(cycle.size>1)loops.add((cycle+key).joinToString(" → "))
+            return
+        }
+        if(active.size>=64)return
+        active.add(key)
+        for(ref in graph.getValue(key))visit(ref)
+        active.remove(key)
+        complete.add(key)
+    }
+    graph.keys.forEach(::visit)
+    return loops
+}
+
+internal fun savedErrorHint(value:String):String?=when(value.uppercase()){
+    "#DIV/0!" -> "Check for an empty divisor or zero."
+    "#VALUE!" -> "Check the input type, including numbers stored as text."
+    "#N/A" -> "Check the lookup value and search range."
+    "#REF!" -> "Restore the deleted row, column or referenced sheet."
+    "#NAME?" -> "Check function spelling and defined names."
+    "#NUM!" -> "Check the numerical limits of the function."
+    "#NULL!" -> "Check whether the selected ranges intersect."
+    "#SPILL!" -> "Clear cells blocking the result range."
+    "#CALC!" -> "Check for an empty or nested array."
+    else -> null
 }

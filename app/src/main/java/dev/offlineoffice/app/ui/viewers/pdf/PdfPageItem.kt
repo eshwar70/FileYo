@@ -12,6 +12,9 @@ import android.graphics.Bitmap
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.ui.input.pointer.PointerType
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
@@ -71,6 +74,8 @@ import androidx.compose.ui.unit.dp
 import dev.offlineoffice.pdf.FormField
 import dev.offlineoffice.pdf.FormType
 import dev.offlineoffice.pdf.Highlight
+import dev.offlineoffice.pdf.PdfTextRun
+import kotlinx.coroutines.CancellationException
 import kotlin.math.roundToInt
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.flow.collectLatest
@@ -126,30 +131,54 @@ fun PdfPageItem(state: PdfViewerState, index: Int) {
     }
 
     val runs = if (state.editTextMode) {
-        androidx.compose.runtime.key(index, revision, state.scannedPage == index) {
-            produceState<List<dev.offlineoffice.pdf.PdfTextRun>?>(null) {
-                value = try {
-                    val native = session.editableText(index)
-                    if (state.scannedPage == index) {
-                        val ranked=mutableListOf<Pair<dev.offlineoffice.pdf.PdfTextRun,Float>>()
-                        val recognized = session.scanWords(index,native){run,confidence->ranked.add(run to confidence)}
-                        if(state.scannedPage==index && session.revision.value==revision){
-                            state.reviewWords=ranked.sortedBy{it.second}
-                            state.reviewRevision=revision
-                        }
-                        if (recognized.isEmpty()) state.showMessage("No additional scanned words found.")
-                        recognized + native
-                    } else native
-                } catch (e: Exception) {
-                    if (e is kotlinx.coroutines.CancellationException) throw e
-                    state.showMessage("Could not recognize text on page ${index + 1}")
+        val requestedRevision = revision
+        val scan = state.scannedPage == index
+        val area = if(scan) state.scanArea else null
+        androidx.compose.runtime.key(index, requestedRevision, scan, area, if(scan)state.scanRequest else 0) {
+            produceState<List<PdfTextRun>?>(null) {
+                val native = try {
+                    session.editableText(index)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    if (!scan) state.showMessage("Could not recognize text on page ${index + 1}")
                     emptyList()
+                }
+                if (!scan || native.isNotEmpty()) value = native
+                if (!scan || state.scannedPage != index || session.revision.value != requestedRevision) {
+                    return@produceState
+                }
+                // Keep native text usable even if recognition fails or returns partial results.
+                val ranked = mutableListOf<Pair<PdfTextRun, Float>>()
+                val recognized = try {
+                    session.scanWords(index, native, area) { run, confidence -> ranked.add(run to confidence) }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    if (state.scannedPage == index && session.revision.value == requestedRevision) {
+                        value = native
+                        state.reviewWords = emptyList()
+                        state.reviewRevision = requestedRevision
+                        state.showMessage("Could not recognize text on page ${index + 1}")
+                    }
+                    return@produceState
+                }
+                if (state.scannedPage == index && session.revision.value == requestedRevision) {
+                    state.reviewWords = ranked.sortedBy { it.second }
+                    state.reviewRevision = requestedRevision
+                    if (recognized.isEmpty()) state.showMessage("No additional scanned words found.")
+                    value = recognized + native
                 }
             }.value
         }
     } else null
     val tap by rememberUpdatedState { offset: Offset ->
         state.tapPage(index, offset.x / scale, offset.y / scale, fields, highlights, runs, revision)
+    }
+    val uncertain = remember(state.reviewWords, revision, index) {
+        if (state.reviewRevision == revision && state.scannedPage == index)
+            state.reviewWords.filter { it.second in 0.001f..0.79f }.map { it.first.id }.toHashSet()
+        else emptySet<Int>()
     }
     val marks by session.marks.collectAsState()
     val matches = state.searchMatches.filter { it.page == index }
@@ -174,8 +203,34 @@ fun PdfPageItem(state: PdfViewerState, index: Int) {
             .then(
                 if (state.drawTool == null) {
                     Modifier
+                } else if (state.drawTool == DrawTool.INK && state.stylusOnly) {
+                    Modifier.pointerInput(index, scale, state.stylusOnly) {
+                        awaitEachGesture {
+                            var pen: androidx.compose.ui.input.pointer.PointerId? = null
+                            try {
+                                do {
+                                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                                    val point = event.changes.firstOrNull {
+                                        it.type == PointerType.Stylus && (if (pen == null) it.pressed else it.id == pen)
+                                    }
+                                    if (point != null) {
+                                        val x = point.position.x.coerceIn(0f,size.width.toFloat()) / scale
+                                        val y = point.position.y.coerceIn(0f,size.height.toFloat()) / scale
+                                        if (pen == null) {
+                                            state.drawStart(index,x,y,point.pressure)
+                                            pen = point.id
+                                        } else state.drawMove(index,x,y,point.pressure)
+                                    }
+                                    if (pen != null) event.changes.forEach { it.consume() }
+                                    if (point != null && !point.pressed) break
+                                } while (event.changes.any { it.pressed })
+                            } finally {
+                                if (pen != null) state.drawEnd()
+                            }
+                        }
+                    }
                 } else {
-                    Modifier.pointerInput(index, scale, state.drawTool) {
+                    Modifier.pointerInput(index, scale, state.drawTool, state.stylusOnly) {
                         detectDragGestures(
                             onDragStart = { state.drawStart(index, it.x / scale, it.y / scale) },
                             onDrag = { change, _ ->
@@ -213,7 +268,7 @@ fun PdfPageItem(state: PdfViewerState, index: Int) {
                         if (r.height * scale > 16f) drawRect(color.copy(alpha = .025f), origin, area)
                         drawRect(color.copy(alpha = .40f), origin, area, style = Stroke(1.dp.toPx()))
                     }
-                    runs?.forEach { outline(it.rect, if (it.id < 0) Color(0xFFB45309) else Color(0xFF1366CE)) }
+                    runs?.forEach { outline(it.rect, if (it.id in uncertain) Color(0xFFCE2454) else if (it.id < 0) Color(0xFFB45309) else Color(0xFF1366CE)) }
                     fields.filterNot { it.readOnly }.forEach { outline(it.rect, if(it.blankInput() && it.flags and 2 != 0) Color(0xFFC12727) else Color(0xFF008066)) }
                 }
                 for (m in matches) {
@@ -232,13 +287,16 @@ fun PdfPageItem(state: PdfViewerState, index: Int) {
                 val inkColor = Color(state.inkColor)
                 val inkStroke = Stroke(state.inkWidth * scale, cap = StrokeCap.Round, join = StrokeJoin.Round)
                 ink?.let { draft ->
-                    (draft.strokes + listOfNotNull(draft.current)).forEach { points ->
+                    fun stroke(points:FloatArray,count:Int,factor:Float) {
                         val path = Path()
-                        for (i in points.indices step 2) {
+                        for (i in 0 until count step 2) {
                             if (i == 0) path.moveTo(points[0] * scale, points[1] * scale) else path.lineTo(points[i] * scale, points[i + 1] * scale)
                         }
-                        drawPath(path, inkColor, style = inkStroke)
+                        drawPath(path, inkColor, style = if (factor == 1f) inkStroke else
+                            Stroke(state.inkWidth * scale * factor, cap = StrokeCap.Round, join = StrokeJoin.Round))
                     }
+                    draft.strokes.forEach { (points,width) -> stroke(points,points.size,width) }
+                    draft.current?.let { stroke(it.data,draft.length,it.width) }
                 }
                 shape?.rect?.let { r ->
                     val topLeft = Offset(r.left * scale, r.top * scale)

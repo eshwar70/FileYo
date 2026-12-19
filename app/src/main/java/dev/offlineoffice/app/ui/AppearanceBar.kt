@@ -24,6 +24,7 @@ import dev.offlineoffice.app.data.Settings.ThemeMode
 @Composable
 internal fun AppearanceBar(selected:ThemeMode, initialScroll:Int, select:(ThemeMode,Offset,Int)->Unit){
     val colors=MaterialTheme.colorScheme
+    val duration=if(feedbackMotionEnabled())LocalStyle.current.ms(210) else 0
     val shape=RoundedCornerShape(23.dp)
     val scroll=rememberScrollState(initialScroll)
     val large=LocalDensity.current.fontScale>1.18f || LocalConfiguration.current.screenWidthDp<350
@@ -40,7 +41,7 @@ internal fun AppearanceBar(selected:ThemeMode, initialScroll:Int, select:(ThemeM
                     ThemeMode.SYSTEM->Color(0xffefd9fc)
                 }
                 val ink=if(active)Color(0xff182826) else colors.onSurfaceVariant
-                val scale by animateFloatAsState(if(active)1f else .9f,tween(210),label="Mode icon")
+                val scale by animateFloatAsState(if(active)1f else .9f,tween(duration),label="Mode icon")
                 var position by remember{mutableStateOf(Offset.Zero)}
                 val width=if(large)Modifier.widthIn(min=86.dp) else Modifier.weight(1f)
                 Column(width.heightIn(min=68.dp).onGloballyPositioned{position=it.boundsInRoot().center}

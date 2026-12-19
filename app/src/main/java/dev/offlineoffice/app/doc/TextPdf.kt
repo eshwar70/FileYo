@@ -13,6 +13,16 @@ import java.io.File
 internal suspend fun writeTextPdf(target: File, text: String, markdown: Boolean) {
     require(text.isNotBlank()) { "No readable text found." }
     require(text.length<=350000) { "Choose a shorter text file for PDF export." }
+    try {
+        drawTextPdf(target,text,markdown)
+    } catch (e:IllegalStateException) {
+        if(e.stackTrace.none { it.className=="android.graphics.pdf.PdfDocument" && it.methodName=="startPage" }) throw e
+        currentCoroutineContext().ensureActive()
+        basicTextPdf(target,text,markdown)
+    }
+}
+
+private suspend fun drawTextPdf(target:File,text:String,markdown:Boolean){
     val heading = Regex("^(#{1,6}) +(.+)$")
     val list = Regex("^([ \t]*)[-*+] +")
     val pdf = PdfDocument()

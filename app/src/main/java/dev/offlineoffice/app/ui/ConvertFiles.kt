@@ -58,10 +58,13 @@ internal fun ConvertFiles(tabs: TabManager, show: Boolean, dismiss: () -> Unit, 
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var kind by rememberSaveable { mutableStateOf(Conversion.IMAGE_PDF) }
+    var previewName by rememberSaveable { mutableStateOf<String?>(null) }
+    var logAllowed by rememberSaveable{mutableStateOf(false)}
     var staged by rememberSaveable { mutableStateOf<String?>(null) }
     var sources by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
     var busy by remember { mutableStateOf(false) }
     var job by remember { mutableStateOf<Job?>(null) }
+    var estimate by remember { mutableStateOf("") }
     var progress by remember { mutableStateOf("") }
     var batchCount by remember { mutableIntStateOf(0) }
     var complete by remember { mutableStateOf(false) }
@@ -146,7 +149,9 @@ internal fun ConvertFiles(tabs: TabManager, show: Boolean, dismiss: () -> Unit, 
                 } finally { file.delete(); busy = false }
                 ensureActive()
                 savedCopy()
+                if(logAllowed)context.logConversion(kind)
                 message("Converted copy saved")
+                if(!defaults.getBoolean("openAfter",true) || kind.extension in setOf("jpg","png"))return@launch
                 try {
                     if (tabs.open(uri, OpenOrigin.PICKER, kind.mime) == null) {
                         message("Saved. Use Open file to view the copy.")
@@ -156,9 +161,24 @@ internal fun ConvertFiles(tabs: TabManager, show: Boolean, dismiss: () -> Unit, 
             }
         }
     }
+    previewName?.let { name ->
+        staged?.let { path ->
+            val file=File(context.cacheDir,File(path).name)
+            ConversionPreview(file,name,cancel={
+                previewName=null
+                staged=null
+                file.delete()
+            },save={
+                if(previewName!=null)try{
+                    save.launch(kind.mime to name)
+                    previewName=null
+                } catch(_:Exception){message("Cannot open the save picker. Try again.")}
+            })
+        }
+    }
     fun convert(uris: List<Uri>) {
         if (uris.isEmpty() || busy || staged != null) return
-        if (uris.size > 1 && (!kind.images || separate)) {
+        if (uris.size > 1 && (!kind.images || separate || kind.extension in setOf("jpg","png"))) {
             sources = ArrayList(uris.distinct().map { it.toString() })
             folderPicker.launch(null)
             return
@@ -168,18 +188,27 @@ internal fun ConvertFiles(tabs: TabManager, show: Boolean, dismiss: () -> Unit, 
             var temp: File? = null
             try {
                 val type = kind
+                logAllowed=context.canLogConversion()
                 val file = File.createTempFile("convert-", "." + type.extension, context.cacheDir)
                 temp = file
                 // The Office engine expects to create its output itself.
                 file.delete()
-                val name = if (uris.size == 1) DocumentKind.safeName(FileAccess(context).meta(uris.first()).displayName)
+                val meta=if(uris.size==1)FileAccess(context).meta(uris.first()) else null
+                estimate=planningSize(meta?.size,type.extension)?.let{r->
+                    val a=android.text.format.Formatter.formatShortFileSize(context,r.first)
+                    val b=android.text.format.Formatter.formatShortFileSize(context,r.last)
+                    "Rough estimate · $a – $b. Actual size may vary."
+                }.orEmpty()
+                val name = if (meta!=null) DocumentKind.safeName(meta.displayName)
                     .substringBeforeLast('.').take(90) else "Images"
                 kind.convert(context,tabs,uris,file,photoOptions().copy(progress={progress=it}),options)
                 ensureActive()
                 check(file.length() > 0) { "No output was produced." }
                 sources = ArrayList(uris.map { it.toString() })
                 staged = file.name
-                save.launch(type.mime to "$name.${type.extension}")
+                val outputName="$name.${type.extension}"
+                if(defaults.getBoolean("previewCopy",false))previewName=outputName
+                else save.launch(type.mime to outputName)
                 temp = null
             } catch (e: TimeoutCancellationException) {
                 message("This file took too long to open. Open it first and try Export a copy.")
@@ -187,6 +216,7 @@ internal fun ConvertFiles(tabs: TabManager, show: Boolean, dismiss: () -> Unit, 
             catch (e: Exception) { message(e.message ?: "Could not convert the file.") }
             finally {
                 progress = ""
+                estimate = ""
                 if (temp != null) { staged = null; temp.delete() }
                 busy = false
                 job = null
@@ -194,7 +224,8 @@ internal fun ConvertFiles(tabs: TabManager, show: Boolean, dismiss: () -> Unit, 
         }
     }
     val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { photos ->
-        if (photos.isNotEmpty() && (photos.size>1 || kind==Conversion.IMAGE_PDF)) {
+        if(kind.extension in setOf("jpg","png"))convert(photos)
+        else if (photos.isNotEmpty() && (photos.size>1 || kind==Conversion.IMAGE_PDF)) {
             sources = ArrayList(photos.distinct().map { it.toString() })
             review = true
         } else convert(photos)
@@ -206,9 +237,11 @@ internal fun ConvertFiles(tabs: TabManager, show: Boolean, dismiss: () -> Unit, 
             .putInt("margin",options.margin).putInt("quality",options.quality).apply()
         convert(ordered)
     }
-    val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { convert(it) }
+    val filePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { files ->
+        convert(files)
+    }
     if(setup) {
-        val csv=kind==Conversion.CSV_EXCEL || kind==Conversion.CSV_JSON
+        val csv=kind==Conversion.CSV_EXCEL
         AlertDialog(onDismissRequest={setup=false},title={Text(kind.label)},text={
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 if(csv){
@@ -249,13 +282,20 @@ internal fun ConvertFiles(tabs: TabManager, show: Boolean, dismiss: () -> Unit, 
                         options=TableImport()
                         dismiss()
                         when (option) {
-                            Conversion.WORD_EXCEL -> filePicker.launch(arrayOf("application/vnd.openxmlformats-officedocument.wordprocessingml.document","application/octet-stream"))
+                            Conversion.EPUB_PDF -> filePicker.launch(arrayOf("application/epub+zip","application/zip","application/octet-stream"))
+                            Conversion.JSON_EXCEL -> filePicker.launch(arrayOf("application/json","text/*","application/octet-stream"))
+                            Conversion.XLSX_WORD -> filePicker.launch(arrayOf(NewFileType.SHEET_XLSX.mimeType,"application/octet-stream"))
+                            Conversion.PPT_WORD -> filePicker.launch(arrayOf(NewFileType.SLIDES_PPTX.mimeType,"application/octet-stream"))
+                            Conversion.OFFICE_DOCX -> filePicker.launch(DocumentKind.WORD.mimeTypes.toTypedArray())
+                            Conversion.OFFICE_XLSX -> filePicker.launch(DocumentKind.SPREADSHEET.mimeTypes.toTypedArray())
+                            Conversion.OFFICE_PPTX -> filePicker.launch(DocumentKind.PRESENTATION.mimeTypes.toTypedArray())
+                            Conversion.WORD_SLIDES,Conversion.WORD_EXCEL -> filePicker.launch(arrayOf("application/vnd.openxmlformats-officedocument.wordprocessingml.document","application/octet-stream"))
                             Conversion.OFFICE_PDF -> filePicker.launch(DocumentKind.entries
                                 .filter { it.engine == DocumentKind.Engine.OFFICE }.flatMap { it.mimeTypes }.distinct().toTypedArray())
                             Conversion.PDF_WORD, Conversion.PDF_TEXT, Conversion.PDF_VISUAL_WORD, Conversion.PDF_SLIDES ->
                                 filePicker.launch(arrayOf("application/pdf", "application/x-pdf"))
-                            Conversion.CSV_EXCEL, Conversion.CSV_JSON, Conversion.PDF_EXCEL, Conversion.PDF_GRID, Conversion.PDF_CSV, Conversion.IMAGE_EXCEL -> setup=true
-                            Conversion.MARKDOWN_WORD, Conversion.TEXT_WORD, Conversion.TEXT_PDF, Conversion.MARKDOWN_PDF -> filePicker.launch(arrayOf("text/*","application/octet-stream"))
+                            Conversion.CSV_EXCEL, Conversion.PDF_EXCEL, Conversion.PDF_GRID, Conversion.PDF_CSV, Conversion.IMAGE_EXCEL -> setup=true
+                            Conversion.MARKDOWN_SLIDES, Conversion.MARKDOWN_WORD, Conversion.TEXT_WORD, Conversion.TEXT_PDF, Conversion.MARKDOWN_PDF -> filePicker.launch(arrayOf("text/*","application/octet-stream"))
                             else -> imagePicker.launch(arrayOf("image/*"))
                         }
     }
@@ -271,6 +311,7 @@ internal fun ConvertFiles(tabs: TabManager, show: Boolean, dismiss: () -> Unit, 
         title = { Text(if (job == null) "Saving and verifying…" else "Converting…") },
         text = {
             Column {
+                if(estimate.isNotBlank())Text(estimate,style=MaterialTheme.typography.bodySmall)
                 if (progress.isNotBlank()) Text(progress, Modifier.padding(bottom = 12.dp))
                 if (batchCount > 0) {
                     Text("$saved verified · ${failures.size} failed · $batchCount total",style=MaterialTheme.typography.bodySmall)

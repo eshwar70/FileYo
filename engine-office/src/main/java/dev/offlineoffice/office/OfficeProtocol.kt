@@ -31,6 +31,7 @@ internal object OfficeProtocol {
     const val PICTURE = 14
     /** Data: KEY_QUERY, KEY_MESSAGE (replacement). */
     const val REPLACE_ALL = 15
+    const val ENTER_NUMBER = 16
 
     // Service to client
     /** arg1: the service's pid. */
@@ -56,7 +57,7 @@ internal object OfficeProtocol {
     const val OPEN_LINK = 111
     /** The user tapped the page while an editable document is in reading mode. */
     const val VIEW_TAP = 112
-    /** arg1: the page mostly on screen (from 1); data: [KEY_PAGES], the page count. Word only. */
+    /** arg1: the page mostly on screen (from 1); data: [KEY_PAGES], the page count. Also used for sheet and slide numbers. */
     const val PAGE = 113
     /** A double-tap or long-press selected text while editing. */
     const val TAP_SELECTION = 114
@@ -83,5 +84,8 @@ internal object OfficeProtocol {
     const val KEY_KEYBOARD = "keyboard"
     const val KEY_SURFACE = "surface"
     const val KEY_MESSAGE = "message"
+    const val KEY_POSITION = "position"
+    const val KEY_CELL = "officeCell"
+    const val KEY_ZOOM = "zoom"
     const val KEY_PAGES = "pages"
 }

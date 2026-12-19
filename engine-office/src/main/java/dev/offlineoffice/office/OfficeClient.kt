@@ -79,7 +79,11 @@ class OfficeClient(context: Context) {
     private val _wordCount = MutableStateFlow<String?>(null)
     val wordCount: StateFlow<String?> = _wordCount.asStateFlow()
 
-    /** Word only: the page mostly on screen (from 1) and the page count. */
+    /** Current page, sheet or slide (from 1) and the page count. */
+    var activeCell: String = ""
+        private set
+    var zoomLevel: Int = 0
+        private set
     private val _page = MutableStateFlow<Pair<Int, Int>?>(null)
     val page: StateFlow<Pair<Int, Int>?> = _page.asStateFlow()
 
@@ -98,6 +102,7 @@ class OfficeClient(context: Context) {
 
     fun applyAction(action: OfficeAction) = send(P.ACTION, action.ordinal)
 
+    fun enterNumber(value:String) = send(P.ENTER_NUMBER, data=Bundle().apply{putString(P.KEY_QUERY,value)})
     fun insertFormula(function: SheetFunction, range: String) =
         send(P.FORMULA, function.ordinal, data = Bundle().apply { putString(P.KEY_QUERY, range) })
 
@@ -138,11 +143,14 @@ class OfficeClient(context: Context) {
     }
 
     /** Starts the engine process and begins loading [file], which the engine edits in place. */
-    suspend fun open(file: File, darkTheme: Boolean, readOnly: Boolean = false) = withContext(Dispatchers.Main) {
+    suspend fun open(file: File, darkTheme: Boolean, readOnly: Boolean = false, part:Int=0, zoom:Int=0, cell:String="") = withContext(Dispatchers.Main) {
         bound = app.bindService(Intent(app, OfficeService::class.java), connection, Context.BIND_AUTO_CREATE)
         if (!bound) throw IOException("The Office engine could not be started")
         withTimeout(START_TIMEOUT_MS) { connected.await() }
         send(P.OPEN, data = Bundle().apply {
+            putInt(P.KEY_POSITION,part)
+            putInt(P.KEY_ZOOM,zoom)
+            putString(P.KEY_CELL,cell.take(10))
             putString(P.KEY_PATH, file.absolutePath)
             putBoolean(P.KEY_DARK, darkTheme)
             putBoolean(P.KEY_READ_ONLY, readOnly)
@@ -295,7 +303,7 @@ class OfficeClient(context: Context) {
             P.VIEW_TAP -> _viewTaps.tryEmit(Unit)
             P.TAP_SELECTION -> _tapSelections.tryEmit(Unit)
             P.WORD_COUNT -> _wordCount.value = msg.data.getString(P.KEY_MESSAGE)
-            P.PAGE -> _page.value = msg.arg1 to msg.data.getInt(P.KEY_PAGES)
+            P.PAGE -> { activeCell=msg.data.getString(P.KEY_CELL).orEmpty(); zoomLevel=msg.data.getInt(P.KEY_ZOOM); _page.value = msg.arg1 to msg.data.getInt(P.KEY_PAGES) }
             P.SELECTION -> selections[msg.arg1]?.complete(msg.peekData()?.getString(P.KEY_MESSAGE))
         }
     }

@@ -5,10 +5,10 @@ import android.content.ClipData
 import androidx.compose.runtime.mutableStateOf
 import dev.offlineoffice.app.doc.Attachment
 import dev.offlineoffice.app.doc.FileAccess
-import dev.offlineoffice.app.ui.ImageStudio
+import dev.offlineoffice.app.ui.PicturePreview
 import dev.offlineoffice.app.ui.LibraryPreview
 import dev.offlineoffice.app.ui.AttachmentInbox
-import dev.offlineoffice.app.ui.NoteDialog
+import dev.offlineoffice.app.ui.SharedTextDialog
 import android.content.Context
 import android.content.Intent
 import android.graphics.Color
@@ -150,7 +150,7 @@ class MainActivity : ComponentActivity() {
         savedInstanceState?.getString("pendingExport")?.let { pendingExport = File(cacheDir, "export/" + File(it).name) }
         pendingSaveAs = savedInstanceState?.getStringArray(KEY_PENDING_SAVE_AS)?.let { it[0] to it[1] }
         pendingNewFile = savedInstanceState?.getStringArray(KEY_PENDING_NEW_FILE)?.let { NewFile(it[0], it[1], it[2].ifEmpty { null }) }
-        setContent {
+        setContent { dev.offlineoffice.app.ui.Personalize {
             val privateMode by app.settings.privateMode.collectAsState()
             androidx.compose.runtime.SideEffect {
                 val secure=android.view.WindowManager.LayoutParams.FLAG_SECURE
@@ -178,10 +178,10 @@ class MainActivity : ComponentActivity() {
                     chosen.forEach { open(it, if(type==null) OpenOrigin.PICKER else OpenOrigin.INTENT, type) }
                 }
                 current?.let { (uri,title,image) -> androidx.compose.runtime.key(uri) {
-                    if(image) ImageStudio(uri,title){preview.value=null}
+                    if(image) PicturePreview(uri,title){preview.value=null}
                     else LibraryPreview(uri,title,privateMode){preview.value=null}
                 } }
-                text?.let { NoteDialog(it){note.value=null} }
+                text?.let { SharedTextDialog(it){note.value=null} }
                 openingProblem.value?.let { reason ->
                     dev.offlineoffice.app.ui.AttachmentProblem(reason,{openingProblem.value=null}){
                         openingProblem.value=null
@@ -201,6 +201,7 @@ class MainActivity : ComponentActivity() {
                     onMessage = { Toast.makeText(this, it, Toast.LENGTH_LONG).show() },
                 )
             }
+        }
         }
         if (savedInstanceState == null) handleIntent(intent)
     }

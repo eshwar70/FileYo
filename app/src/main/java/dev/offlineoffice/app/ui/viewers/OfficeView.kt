@@ -8,6 +8,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -243,12 +244,15 @@ fun OfficeView(session: OfficeSession, onSave: () -> Unit, onReload: () -> Unit)
         // Writer reports a live count (and the selection's) as the user types and selects; the
         // page is the one filling most of the screen. (Zoom buttons are in the page's own toolbar.)
         if (session.kind == DocumentKind.WORD && state == OfficeClient.State.Ready && !LocalFullScreen.current) {
+            var outline by remember(session){mutableStateOf(false)}
+            if(outline) WordOutline(session){outline=false}
+            val reading=wordCount?.let(dev.offlineoffice.app.session.WriterWordCount::parse)?.let{"${(it.words+199)/200} min read"}
             val pageLine = page?.let { (current, count) -> "Page $current of $count" }
-            listOfNotNull(pageLine, wordCount).takeIf { it.isNotEmpty() }?.joinToString("  ·  ")?.let { line ->
-                Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
+            listOfNotNull(pageLine,reading,wordCount,"Outline ▴").joinToString("  ·  ").let { line ->
+                Surface(onClick={outline=true},color = MaterialTheme.colorScheme.surfaceContainer) {
                     Text(
                         line,
-                        Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 9.dp),
                         style = MaterialTheme.typography.labelSmall,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -276,13 +280,27 @@ private fun OfficeTools(kind: DocumentKind, document: OfficeClient, hideUnused: 
         DocumentKind.SPREADSHEET -> listOf("Number", "Data")
         else -> listOf("Slide", "Layout")
     }
+    var number by remember { mutableStateOf(false) }
+    if(number) NumberCell(document){number=false}
+    var palette by remember { mutableStateOf(false) }
+    var stats by remember { mutableStateOf(false) }
+    if(palette) OfficePalette(menus.values.flatten(),document){palette=false}
+    if(stats) QuickStats(document){stats=false}
+    var quickChart by remember { mutableStateOf(false) }
+    if(quickChart)QuickChart(document){quickChart=false}
+    var quickFormula by rememberSaveable { mutableStateOf(false) }
     var formula by rememberSaveable { mutableStateOf(false) }
     Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
         Row(
             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            IconButton(onClick={palette=true}){Icon(Icons.Outlined.Search,"Find a tool")}
             if (kind == DocumentKind.SPREADSHEET) {
+                TextButton(onClick={quickFormula=!quickFormula}){Text(if(quickFormula)"Close fx" else "fx")}
+                TextButton(onClick={number=true}){Text("123")}
+                TextButton(onClick={stats=true}){Text("Σ Stats")}
+                TextButton(onClick={quickChart=true},enabled=!busy){Text("Quick chart")}
                 IconButton(onClick = { formula = true }) {
                     Icon(Icons.Outlined.Functions, "Insert formula", tint = MaterialTheme.colorScheme.primary)
                 }
@@ -309,6 +327,12 @@ private fun OfficeTools(kind: DocumentKind, document: OfficeClient, hideUnused: 
                     }
                 }
             }
+        }
+    }
+    if(quickFormula && kind==DocumentKind.SPREADSHEET){
+        FormulaStrip{function,range->
+            document.insertFormula(function, range)
+            quickFormula=false
         }
     }
     if (formula) {
@@ -340,6 +364,7 @@ private fun ToolMenu(label: String, items: @Composable (close: () -> Unit) -> Un
 private fun FormulaDialog(onClose: () -> Unit, onInsert: (SheetFunction, String) -> Unit) {
     var function by rememberSaveable { mutableStateOf(SheetFunction.SUM) }
     var range by rememberSaveable { mutableStateOf("") }
+    var query by rememberSaveable { mutableStateOf("") }
     val result = function.formula(range)
     AlertDialog(
         onDismissRequest = onClose,
@@ -347,6 +372,14 @@ private fun FormulaDialog(onClose: () -> Unit, onInsert: (SheetFunction, String)
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("This replaces the active cell. Choose a range that excludes that cell.")
+                OutlinedTextField(query,{query=it.take(32)},singleLine=true,label={Text("Find a function")},placeholder={Text("Name or purpose")})
+                if(query.isNotBlank()){
+                    val choices=SheetFunction.entries.filter{("${it.name} ${it.description}").contains(query.trim(),true)}
+                    if(choices.isEmpty()) Text("No matches")
+                    choices.take(5).forEach{item->
+                        TextButton(onClick={function=item;query=""}){Text("${item.name} · ${item.description}")}
+                    }
+                }
                 ToolMenu("${function.name} · ${function.description}") { close ->
                     SheetFunction.entries.forEach { item ->
                         DropdownMenuItem(
@@ -485,6 +518,8 @@ private const val SELECTION_TIP_TIMES = 2
 @Composable
 private fun RehearsalClock(session: OfficeSession) {
     val tabId=session.tabId
+    var show by remember(tabId){mutableStateOf(false)}
+    if(show) SlideShow(session){show=false}
     var notes by remember(tabId){mutableStateOf(false)}
     var current by rememberSaveable(tabId){mutableStateOf(0)}
     if(notes){
@@ -524,9 +559,10 @@ private fun RehearsalClock(session: OfficeSession) {
     }
     val elapsed = (accumulated + if (started == 0L) 0L else (now - started).coerceAtLeast(0L)) / 1000L
     Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onClick={show=true}){Text("Play")}
             TextButton(onClick={notes=true}){Text("Notes")}
-            Text("%02d:%02d".format(elapsed / 60, elapsed % 60), Modifier.weight(1f))
+            Text("%02d:%02d".format(elapsed / 60, elapsed % 60), Modifier.padding(horizontal=6.dp))
             TextButton(onClick = {
                 now = android.os.SystemClock.elapsedRealtime()
                 if (started == 0L) started = now
@@ -538,6 +574,35 @@ private fun RehearsalClock(session: OfficeSession) {
             if (started != 0L || accumulated > 0) {
                 TextButton(onClick = { accumulated = 0L; started = 0L }) { Text("Reset") }
             }
+        }
+    }
+}
+
+
+@Composable
+private fun FormulaStrip(insert:(SheetFunction,String)->Unit){
+    var value by rememberSaveable { mutableStateOf("=") }
+    val raw=value.trim().removePrefix("=").uppercase()
+    val name=raw.substringBefore('(')
+    val options=SheetFunction.entries.filter{it.name.startsWith(name)}
+    val fn=options.singleOrNull{it.name==name}
+    val range=raw.substringAfter('(',"").removeSuffix(")")
+    val ready=fn?.formula(range)
+    Column(Modifier.fillMaxWidth().imePadding().padding(horizontal=8.dp)){
+        Row(verticalAlignment=Alignment.CenterVertically){
+            OutlinedTextField(value,{if(it.length<=48)value=it},modifier=Modifier.weight(1f),
+                label={Text("Replace active cell")},singleLine=true,
+                placeholder={Text("=SUM(B2:B8)")},
+                keyboardOptions=KeyboardOptions(capitalization=KeyboardCapitalization.Characters))
+            TextButton(enabled=ready!=null,onClick={if(fn!=null && ready!=null)insert(fn,range)}){Text("Apply")}
+        }
+        if('(' !in raw && options.isNotEmpty()){
+            Row(Modifier.horizontalScroll(rememberScrollState())){
+                for(candidate in options) TextButton({value="="+candidate.name+"("}){Text(candidate.name)}
+            }
+        }else{
+            Text(ready ?: fn?.let{it.description+" · use B2 or B2:B8"} ?: "Choose a supported function, e.g. SUM",
+                style=MaterialTheme.typography.bodySmall,modifier=Modifier.padding(vertical=6.dp))
         }
     }
 }

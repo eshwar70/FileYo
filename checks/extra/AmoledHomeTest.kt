@@ -36,7 +36,7 @@ class AmoledHomeTest {
             }
             assertNotEquals(Color.BLACK,onSurface.toArgb())
         }
-        assertEquals(0xfffafbf9.toInt(),lightColors.background.toArgb())
+        assertEquals(0xfff8faf9.toInt(),lightColors.background.toArgb())
     }
 
     private fun checkHome(mode:Settings.ThemeMode, dark:Boolean) {

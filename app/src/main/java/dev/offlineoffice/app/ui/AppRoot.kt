@@ -3,7 +3,6 @@ package dev.offlineoffice.app.ui
 
 import android.app.Activity
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -71,10 +70,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.font.FontWeight
@@ -135,6 +134,7 @@ fun AppRoot(
     LaunchedEffect(confirmedSave){if(confirmedSave>0)success++}
     ConvertFiles(tabs, showConvert, { showConvert = false }, onMessage){success++}
     var showNewFile by remember { mutableStateOf(false) }
+    var newOrigin by remember { mutableStateOf(androidx.compose.ui.geometry.Rect.Zero) }
     var pageImagesFor by remember { mutableStateOf<PdfSession?>(null) }
     var showLicenses by remember { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(false) }
@@ -168,6 +168,8 @@ fun AppRoot(
         tabs.activate(id)
     }
 
+    var saving by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var savedId by remember { mutableStateOf<String?>(null) }
     var saveError by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(saveError) {
         if (saveError != null) {
@@ -176,10 +178,18 @@ fun AppRoot(
         }
     }
     var checked by remember{mutableStateOf(false)}
-    LaunchedEffect(success){if(success>0){checked=true;kotlinx.coroutines.delay(1050);checked=false}}
+    val markDuration = if(feedbackMotionEnabled()) LocalStyle.current.ms(520) * LocalAnimationScale.current else 0f
+    LaunchedEffect(success){
+        if(success>0){
+            checked=true
+            kotlinx.coroutines.delay(maxOf(1050L,markDuration.toLong()+530L))
+            checked=false
+        }
+    }
     fun handleSave(tab: TabEntity, result: SaveResult) = when (result) {
         SaveResult.Saved -> {
             saveError = null
+            savedId = tab.id
             success++
             val location=android.net.Uri.parse(tab.uri).authority.orEmpty()
             onMessage("Saved ${tab.displayName} · $location")
@@ -193,7 +203,12 @@ fun AppRoot(
         ?.takeIf { it.prefersSaveAsNew }
 
     fun save(tab: TabEntity) {
-        if (saveAdvice(tab) != null) saveAsNewTab = tab else scope.launch { handleSave(tab, tabs.save(tab.id)) }
+        if(tab.id in saving) return
+        savedId = null
+        if (saveAdvice(tab) != null) saveAsNewTab = tab else scope.launch {
+            saving = saving + tab.id
+            try { handleSave(tab, tabs.save(tab.id)) } finally { saving = saving - tab.id }
+        }
     }
 
     fun tools(tab: TabEntity) = (sessions[tab.id] as? SessionState.Ready)?.session as? DocumentTools
@@ -265,6 +280,16 @@ fun AppRoot(
         activity?.runShortcut={code->shortcuts(code)}
         onDispose { activity?.runShortcut=null }
     }
+    var searchExpanded by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    val templateDrawer = androidx.compose.material3.rememberDrawerState(androidx.compose.material3.DrawerValue.Closed)
+    LaunchedEffect(active?.id) {
+        if (active != null) {
+            searchExpanded = false
+            templateDrawer.snapTo(androidx.compose.material3.DrawerValue.Closed)
+        }
+    }
+    Box(Modifier.fillMaxSize().then(if(showNewFile) Modifier.clearAndSetSemantics {} else Modifier)) {
+    TemplatesDrawer(templateDrawer, onCreate = onNewFile, onBlank = { showNewFile = true }) {
     Scaffold(
         topBar = {
             if (!fullScreen) Column {
@@ -273,28 +298,45 @@ fun AppRoot(
                         if (active == null) {
                             HomeTitle()
                         } else {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(
-                                    active.displayName,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f, fill = false),
-                                )
-                                if (active.dirty) Badge(Modifier.padding(start = 6.dp))
+                            Column {
+                                Text(active.displayName, maxLines=1, overflow=TextOverflow.Ellipsis,
+                                    style=MaterialTheme.typography.titleMedium)
+                                val state=when {
+                                    active.id in saving -> "Saving…"
+                                    conflictTab?.id==active.id -> "File changed"
+                                    active.dirty -> "●  Unsaved changes"
+                                    active.grant==dev.offlineoffice.app.data.GrantType.PRIVATE_COPY -> "Private copy"
+                                    (tools(active) as? dev.offlineoffice.app.session.OfficeSession)?.readOnly==true -> "Read only"
+                                    savedId==active.id && checked -> "✓  Saved"
+                                    else -> null
+                                }
+                                if(state!=null) Text(state,style=MaterialTheme.typography.labelSmall,
+                                    color=if(conflictTab?.id==active.id) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                                    maxLines=1,overflow=TextOverflow.Ellipsis)
                             }
                         }
                     },
                     navigationIcon = {
                         if (active != null) {
                             IconButton(onClick = { showHome = true }) { Icon(Icons.Outlined.Home, "Home") }
+                        } else {
+                            TemplatesButton {
+                                searchExpanded = false
+                                scope.launch { templateDrawer.open() }
+                            }
                         }
                     },
                     actions = {
-                        if (active != null) {
+                        if (active == null) {
+                            IconButton(onClick = { searchExpanded = !searchExpanded }) {
+                                if (searchExpanded) Icon(Icons.Outlined.Close, "Hide search")
+                                else Icon(Icons.Outlined.Search, "Search files")
+                            }
+                        } else {
                             IconButton(onClick = { tools(active)?.findRequests?.tryEmit(Unit) }, enabled = tools(active) != null) {
                                 Icon(Icons.Outlined.Search, "Find in document")
                             }
-                            IconButton(onClick = { save(active) }, enabled = active.dirty) { Icon(Icons.Outlined.Save, "Save") }
+                            IconButton(onClick = { save(active) }, enabled = active.dirty && active.id !in saving) { Icon(Icons.Outlined.Save, "Save") }
                         }
                         if (wide && tabList.isNotEmpty()) {
                             IconButton(onClick = { settings.setTabBar(!tabBar) }) {
@@ -359,7 +401,7 @@ fun AppRoot(
         Box(Modifier.fillMaxSize().padding(padding).consumeWindowInsets(padding).imePadding()) {
             DocumentMotion(active, tabList.indexOfFirst { it.id == active?.id }) {
                 if (active == null) {
-                    HomeScreen(onTools = {showTools=true}, tabs = tabs, onDelete = ::requestDelete, onConvert = { showConvert = true }, onCreate = onNewFile, onOpen = onOpen, onNew = { showNewFile = true }, onSelectTab = ::select, onMessage = onMessage)
+                    HomeScreen(searchExpanded = searchExpanded, onSearchExpanded = { searchExpanded = it }, onTools = {showTools=true}, tabs = tabs, onDelete = ::requestDelete, onConvert = { showConvert = true }, onCreate = onNewFile, onOpen = onOpen, creating = showNewFile, onNew = { newOrigin = it; showNewFile = true }, onSelectTab = ::select, onMessage = onMessage)
                 } else {
                     Column(Modifier.fillMaxSize()) {
                         if (active.id in restored) {
@@ -390,7 +432,9 @@ fun AppRoot(
             }
         }
     }
+    }
 
+    }
     saveError?.let { message ->
         Popup(alignment = Alignment.TopCenter, onDismissRequest = { saveError = null },
             properties = androidx.compose.ui.window.PopupProperties(focusable = false)) {
@@ -449,7 +493,14 @@ fun AppRoot(
         )
     }
     if (showNewFile) {
-        NewFileSheet(onCreate = { showNewFile = false; onNewFile(it) }, onDismiss = { showNewFile = false })
+        NewFileSheet(origin = newOrigin, onCreate = {
+            newOrigin = androidx.compose.ui.geometry.Rect.Zero
+            showNewFile = false
+            onNewFile(it)
+        }, onDismiss = {
+            newOrigin = androidx.compose.ui.geometry.Rect.Zero
+            showNewFile = false
+        })
     }
     if (showSwitcher) {
         TabSwitcherSheet(
@@ -786,10 +837,8 @@ private fun FullScreenEffect(fullScreen: Boolean) {
 /** The app's name and caption, with its logo, for the top bar on Home. */
 @Composable
 private fun HomeTitle() {
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        Image(painterResource(R.drawable.folio_mark), null, Modifier.size(34.dp))
-        Text(androidx.compose.ui.res.stringResource(R.string.app_name), Modifier.padding(start = 10.dp), fontWeight = FontWeight.Bold, fontSize = 26.sp, letterSpacing = (-1).sp)
-    }
+    Text(androidx.compose.ui.res.stringResource(R.string.app_name), maxLines = 1, overflow = TextOverflow.Ellipsis,
+        fontWeight = FontWeight.Bold, fontSize = 26.sp, letterSpacing = (-1).sp)
 }
 
 @Composable

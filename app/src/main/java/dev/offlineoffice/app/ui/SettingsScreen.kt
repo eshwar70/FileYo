@@ -41,6 +41,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.geometry.Offset
@@ -82,12 +83,15 @@ fun SettingsScreen(settings: Settings, onLicenses: () -> Unit, onDismiss: () -> 
         }
         val scroll = rememberScrollState()
         var fill by remember { mutableStateOf<ThemeFill?>(null) }
+        val wipeMs=LocalStyle.current.ms(495)
+        val animate=feedbackMotionEnabled()
         val current = fill
-        LaunchedEffect(current) {
+        LaunchedEffect(current, animate) {
             if (current != null) {
+                if(!animate){fill=null;return@LaunchedEffect}
                 // Start after the incoming palette has been laid out.
                 androidx.compose.runtime.withFrameNanos { }
-                current.progress.animateTo(1f, tween(680, easing = CubicBezierEasing(.33f,.04f,.36f,1f)))
+                current.progress.animateTo(1f, tween(wipeMs, easing = CubicBezierEasing(.33f,.04f,.36f,1f)))
                 if (fill === current) fill = null
             }
         }
@@ -103,7 +107,7 @@ fun SettingsScreen(settings: Settings, onLicenses: () -> Unit, onDismiss: () -> 
             Column(Modifier.fillMaxSize().padding(padding).verticalScroll(vertical)) {
                 SectionTitle("Appearance")
                 AppearanceBar(mode,horizontal) { next, origin, offset ->
-                    fill = if (android.animation.ValueAnimator.areAnimatorsEnabled()) {
+                    fill = if (animate) {
                         ThemeFill(theme, origin, offset, scroll.value)
                     } else null
                     settings.setTheme(next)
@@ -133,6 +137,7 @@ fun SettingsScreen(settings: Settings, onLicenses: () -> Unit, onDismiss: () -> 
                     trailingContent = { Switch(checked = tabBar, onCheckedChange = null) },
                 )
                 HorizontalDivider(Modifier.padding(vertical = 8.dp))
+                StyleSettings()
                 SectionTitle("Fonts")
                 FontSettings()
                 HorizontalDivider(Modifier.padding(vertical = 8.dp))
@@ -176,10 +181,10 @@ fun SettingsScreen(settings: Settings, onLicenses: () -> Unit, onDismiss: () -> 
                 }
                 AppTheme(wasDark, previous == ThemeMode.AMOLED) {
                     panel(previous, remember(current) { ScrollState(current.scrollY) },
-                        current.scrollX, Modifier.clearAndSetSemantics { })
+                        current.scrollX, Modifier.clearAndSetSemantics { }.graphicsLayer())
                 }
             }
-            panel(theme, scroll, 0, Modifier.wipe(current))
+            panel(theme, scroll, 0, Modifier.wipe(current, MaterialTheme.colorScheme.primary).graphicsLayer())
         }
     }
 }

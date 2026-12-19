@@ -55,6 +55,7 @@ class OfficeService : Service() {
                 val range = msg.data.getString(P.KEY_QUERY).orEmpty()
                 if (function.formula(range) != null) document?.edit(function.script(range))
             }
+            P.ENTER_NUMBER -> numberScript(msg.data.getString(P.KEY_QUERY).orEmpty())?.let { document?.edit(it) }
             P.REPLACE_ALL -> {
                 val query = msg.data.getString(P.KEY_QUERY).orEmpty()
                 val replacement = msg.data.getString(P.KEY_MESSAGE).orEmpty()
@@ -108,12 +109,12 @@ class OfficeService : Service() {
         scope.launch { doc.wordCount.collect { if (it != null) send(P.WORD_COUNT, data = messageBundle(it)) } }
         scope.launch {
             doc.page.collect { page ->
-                if (page != null) send(P.PAGE, arg1 = page.first, data = Bundle().apply { putInt(P.KEY_PAGES, page.second) })
+                if (page != null) send(P.PAGE, arg1 = page.first, data = Bundle().apply { putInt(P.KEY_PAGES, page.second); putInt(P.KEY_ZOOM,page.zoom); putString(P.KEY_CELL,page.cell) })
             }
         }
         scope.launch {
             try {
-                doc.open(darkTheme = data.getBoolean(P.KEY_DARK), readOnly = data.getBoolean(P.KEY_READ_ONLY))
+                doc.open(darkTheme = data.getBoolean(P.KEY_DARK), readOnly = data.getBoolean(P.KEY_READ_ONLY), part=data.getInt(P.KEY_POSITION), zoom=data.getInt(P.KEY_ZOOM),cell=data.getString(P.KEY_CELL).orEmpty())
             } catch (e: Exception) {
                 Log.e(TAG, "open", e)
                 send(P.STATE, arg1 = P.STATE_FAILED, data = messageBundle(e.message ?: e.javaClass.simpleName))

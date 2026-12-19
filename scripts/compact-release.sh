@@ -9,7 +9,7 @@ tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
 for arch in arm64-v8a; do
   apk="app/build/outputs/apk/release/app-$arch-release.apk"
-  out="$dest/FileYo-3.1.1-r3-$arch.apk"
+  out="$dest/FileYo-3.2.4-$arch.apk"
   python3 scripts/compact_apk.py "$apk" "$tmp/$arch.apk" "${2:-$tmp/cache}"
   zipalign -P 16 -f 4 "$tmp/$arch.apk" "$tmp/aligned.apk"
   apksigner sign --ks "$storeFile" --ks-key-alias "$keyAlias" --ks-pass env:STORE_PASS --key-pass env:KEY_PASS --v4-signing-enabled false --out "$out" "$tmp/aligned.apk"

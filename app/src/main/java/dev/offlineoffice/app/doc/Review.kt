@@ -148,6 +148,7 @@ private fun readOffice(file:File,body:StringBuilder,details:StringBuilder) = Zip
         var inPara=false
         val infoOnly=part=="docProps/app.xml" || part.endsWith(".rels")
         val textStart=body.length
+        val graph=linkedMapOf<String,List<String>>()
         if(!dict && !odf && !infoOnly && part!="word/document.xml") body.appendLine(part)
         while(parser.eventType!=X.END_DOCUMENT){
             val tag=parser.name
@@ -192,10 +193,20 @@ private fun readOffice(file:File,body:StringBuilder,details:StringBuilder) = Zip
                             val inputs=formulaInputs(formula)
                             val addresses=inputs.joinToString()
                             details.append("\n"+part.substringAfterLast('/').substringBefore('.')+"!$cell · "+formula.take(130))
-                            if(cell in inputs)details.append(" · direct self-reference")
+                            if(cell.isNotBlank() && "!" !in formula && "[" !in formula){
+                                graph[cell]=inputs
+                            }
+                            if(cell in inputs && "!" !in formula)details.append(" · direct self-reference")
                             if(addresses.isNotBlank())details.append(" · references $addresses")
                             if("_xlfn." in formula || "#REF!" in formula || "[" in formula)
                                 details.append(" · verify compatibility and external references")
+                        }
+                    }
+                    field=="v" && sheetType=="e"->{
+                        body.append(parser.text)
+                        if(details.length<36000){
+                            details.append("\n$part!$cell · saved error "+parser.text.take(40))
+                            savedErrorHint(parser.text)?.let{details.append(" · $it")}
                         }
                     }
                     field=="v" && reporting->{body.append(parser.text);details.append(" · saved "+parser.text.take(60))}
@@ -221,6 +232,9 @@ private fun readOffice(file:File,body:StringBuilder,details:StringBuilder) = Zip
             }
             require(body.length<2_000_000 && shared.size<200000){"Text review capacity exceeded."}
             parser.next()
+        }
+        if(graph.isNotEmpty())for(cycle in dependencyLoops(graph)){
+            if(details.length<40000)details.append("\nPossible circular reference · $part · $cycle")
         }
         if(part.startsWith("ppt/slides/slide") && body.length-textStart>1600 && details.length<13000)
             details.append("\nDense slide · $part · check text fit")

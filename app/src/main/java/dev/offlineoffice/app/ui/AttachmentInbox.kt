@@ -77,8 +77,8 @@ internal fun AttachmentInbox(uris:List<Uri>,type:String?,close:()->Unit,open:(Li
 }
 
 @Composable
-internal fun NoteDialog(initial:String,close:()->Unit){
-    var text by remember(initial){mutableStateOf(initial)}
+internal fun SharedTextDialog(initial:String,close:()->Unit){
+    val text=initial
     val owner=LocalContext.current
     val resolver=owner.contentResolver
     val scope=rememberCoroutineScope()
@@ -89,9 +89,9 @@ internal fun NoteDialog(initial:String,close:()->Unit){
                 .onSuccess{savedFile(owner);close()}.onFailure{error=true}
         }
     }
-    AlertDialog(onDismissRequest=close,title={Text("New note")},text={
-        OutlinedTextField(text,{text=it},maxLines=12,isError=error,supportingText={if(error)Text("Save failed. Try another location.")})
-    },confirmButton={Button({save.launch("Note.txt")}){Text("Save as…")}},dismissButton={TextButton(close){Text("Cancel")}})
+    AlertDialog(onDismissRequest=close,title={Text("Shared text")},text={
+        OutlinedTextField(text,{},readOnly=true,maxLines=12,isError=error,supportingText={if(error)Text("Save failed. Try another location.")})
+    },confirmButton={Button({save.launch("Shared text.txt")}){Text("Save as…")}},dismissButton={TextButton(close){Text("Cancel")}})
 }
 
 @Composable

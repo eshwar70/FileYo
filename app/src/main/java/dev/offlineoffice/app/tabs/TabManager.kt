@@ -132,6 +132,21 @@ class TabManager(
         active?.let(::activate)
     }
 
+    // Restore navigation only. A newly opened file must detect its own encoding and signatures.
+    private suspend fun recentPosition(uri: String, kind: DocumentKind): String? {
+        if (savePrefs.getBoolean("privateMode",false) || !savePrefs.getBoolean("resumePosition",true)) return null
+        val raw=db.tabs().closedTabs().first().firstOrNull { it.uri==uri && it.kind==kind }?.viewState ?:return null
+        return runCatching {
+            val prev=org.json.JSONObject(raw)
+            val out=org.json.JSONObject()
+            val keys=if(kind==DocumentKind.PDF) listOf("page","offset","zoom")
+                     else if(kind.engine==DocumentKind.Engine.OFFICE) listOf("part","officeZoom","officeCell")
+                     else listOf("selStart","selEnd","scroll","line","wrap","mono","numbers")
+            keys.forEach { if(prev.has(it)) out.put(it,prev.get(it)) }
+            out.toString()
+        }.getOrNull()
+    }
+
     suspend fun open(uri: Uri, origin: OpenOrigin, mimeHint: String? = null, knownMeta: dev.offlineoffice.app.doc.DocumentMeta? = null): String? {
         val tabId = mutex.withLock {
             _tabs.value.firstOrNull { it.uri == uri.toString() }?.let { return@withLock it.id }
@@ -151,7 +166,7 @@ class TabManager(
                 id = id, uri = uri.toString(), displayName = meta.displayName, kind = kind,
                 mimeType = meta.mimeType ?: mimeHint, grant = grant, workingCopyPath = working.path,
                 position = (_tabs.value.maxOfOrNull { it.position } ?: -1) + 1,
-                openedAt = now, lastActiveAt = now,
+                openedAt = now, lastActiveAt = now, viewState = recentPosition(uri.toString(),kind),
                 sourceSize = meta.size, sourceModified = meta.lastModified,
             )
             markPrivate(tab.id)
@@ -201,7 +216,7 @@ class TabManager(
                 id = id, uri = uri.toString(), displayName = copy.name, kind = kind, mimeType = mimeType,
                 grant = GrantType.PRIVATE_COPY, workingCopyPath = working.path,
                 position = (_tabs.value.maxOfOrNull { it.position } ?: -1) + 1,
-                openedAt = now, lastActiveAt = now,
+                openedAt = now, lastActiveAt = now, viewState = recentPosition(uri.toString(),kind),
             )
             markPrivate(tab.id)
             db.tabs().upsert(tab)
@@ -373,6 +388,9 @@ class TabManager(
                 if (onlyIfClean && hasUnsavedChanges(tab)) {
                     return@withLock
                 }
+                val position=runCatching {
+                    (_sessions.value[id] as? SessionState.Ready)?.session?.captureViewState()
+                }.getOrNull() ?: tab.viewState
                 unload(id)
                 if (!privateTab(id) && tab.grant != GrantType.PERSISTED) tab.workingCopyPath?.let { keepRecentCopy(tab.uri, File(it)) }
                 freshCopies.remove(id)
@@ -380,7 +398,7 @@ class TabManager(
                 File(recoveryRoot, id).deleteRecursively()
                 val closed = tab.copy(
                     closedAt = System.currentTimeMillis(), dirty = false, recoveryPath = null,
-                    workingCopyPath = null, viewState = tab.viewState,
+                    workingCopyPath = null, viewState = if(savePrefs.getBoolean("resumePosition",true)) position else null,
                 )
                 if(privateTab(id)){
                     db.tabs().delete(id)
@@ -430,9 +448,8 @@ class TabManager(
             if (result != Reopened.UNAVAILABLE) db.tabs().delete(closed.id)
             return result
         }
-        db.tabs().delete(closed.id)
-        open(uri, OpenOrigin.PICKER, closed.mimeType)?.let { newId ->
-            closed.viewState?.let { vs -> mutex.withLock { _tabs.value.firstOrNull { it.id == newId }?.let { updateTab(it.copy(viewState = vs)) } } }
+        open(uri, OpenOrigin.PICKER, closed.mimeType)?.let {
+            db.tabs().delete(closed.id)
         }
         return Reopened.ORIGINAL
     }

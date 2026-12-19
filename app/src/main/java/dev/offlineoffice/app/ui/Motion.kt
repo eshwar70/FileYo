@@ -27,27 +27,23 @@ internal class ThemeFill(
     val scrollY: Int,
 ) {
     val progress = Animatable(0f)
+    val path = Path()
 }
 
-internal fun Modifier.wipe(fill: ThemeFill?) = drawWithContent {
+internal fun Modifier.wipe(fill: ThemeFill?, accent: Color) = drawWithContent {
     val t = fill?.progress?.value ?: 1f
     if (fill == null || t >= 1f) {
         drawContent()
     } else if (t > 0f) {
         val p = fill.origin
-        val radius = (hypot(max(p.x,size.width-p.x),max(p.y,size.height-p.y)) + 2f) * t
-        // Smoothly vary the edge while keeping the origin fixed and covering every corner.
-        val swell=sin(PI*t).toFloat()*min(24.dp.toPx(),radius*.16f)
-        val hole=Path()
-        for(i in 0 until 240){
-            val a=i*2*PI/240
-            val d=radius+swell*(.52*sin(3*a+3*t)+.38*cos(7*a-2*t)+.44*sin(17*a+sin(5*a))+.26*cos(27*a+3*t)).toFloat()
-            val x=p.x+d*cos(a).toFloat()
-            val y=p.y+d*sin(a).toFloat()
+        val hole=fill.path
+        hole.reset()
+        val swell=InkContour.trace(p.x,p.y,size.width,size.height,t,24.dp.toPx()){i,x,y->
             if(i==0)hole.moveTo(x,y) else hole.lineTo(x,y)
         }
         hole.close()
         // Detached ink drops merge into the advancing edge.
+        val radius=(hypot(max(p.x,size.width-p.x),max(p.y,size.height-p.y))*1.015f+2f)*t
         for(i in 0..8){
             val angle=i*2.4f
             val distance=radius+swell*(1.8f+i%3*.36f)
@@ -56,13 +52,22 @@ internal fun Modifier.wipe(fill: ThemeFill?) = drawWithContent {
             if(drop>.5f)hole.addOval(Rect(center,drop))
         }
         clipPath(hole) { this@drawWithContent.drawContent() }
+        // Auto may resolve to the current palette. Keep the moving edge visible
+        // even when both panels otherwise have identical backgrounds.
+        val strength=sin(PI*t).toFloat().coerceIn(0f,1f)
+        drawPath(hole,accent.copy(alpha=.15f*strength),style=Stroke(9.dp.toPx()))
+        drawPath(hole,accent.copy(alpha=.56f*strength),style=Stroke(2.dp.toPx()))
     }
 }
 @Composable
 internal fun DrawCheck(modifier:Modifier=Modifier){
     val progress=remember{Animatable(0f)}
     val enabled=feedbackMotionEnabled()
-    LaunchedEffect(enabled){if(enabled)progress.animateTo(1f,tween(520,easing=LinearEasing)) else progress.snapTo(1f)}
+    val duration=LocalStyle.current.ms(520)
+    LaunchedEffect(enabled,duration){if(enabled)progress.animateTo(1f,tween(duration,easing=LinearEasing)) else progress.snapTo(1f)}
+    val full=remember{Path()}
+    val part=remember{Path()}
+    val measure=remember{PathMeasure()}
     val color=MaterialTheme.colorScheme.primary
     Canvas(modifier.size(26.dp)){
         val t=progress.value
@@ -70,9 +75,9 @@ internal fun DrawCheck(modifier:Modifier=Modifier){
         val d=size.minDimension
         drawArc(color,-90f,360f*(t/.57f).coerceAtMost(1f),false,Offset(d*.09f,d*.09f),Size(d*.82f,d*.82f),style=stroke)
         if(t>.57f){
-            val full=Path().apply{moveTo(.28f*d,.5f*d);lineTo(.44f*d,.65f*d);lineTo(.73f*d,.35f*d)}
-            val part=Path()
-            PathMeasure().apply{setPath(full,false);getSegment(0f,length*((t-.57f)/.43f),part,true)}
+            full.apply{reset();moveTo(.28f*d,.5f*d);lineTo(.44f*d,.65f*d);lineTo(.73f*d,.35f*d)}
+            part.reset()
+            measure.apply{setPath(full,false);getSegment(0f,length*((t-.57f)/.43f),part,true)}
             drawPath(part,color,style=stroke)
         }
     }

@@ -14,6 +14,23 @@ std::u16string ObjectText(FPDF_PAGEOBJECT obj, FPDF_TEXTPAGE text) {
         return FPDFTextObj_GetText(obj, text, buf, bytes);
     });
 }
+// PDFium may append or prepend layout whitespace for the gap to an
+// adjacent object. Never ignore lost characters, interior differences or
+// missing whitespace in the requested text itself.
+bool MatchesEdit(FPDF_PAGEOBJECT obj, FPDF_TEXTPAGE text,const std::u16string& expected) {
+    auto actual=ObjectText(obj,text);
+    if(actual==expected)return true;
+    if(expected.empty() || actual.size()<=expected.size())return false;
+    const auto extra=actual.size()-expected.size();
+    if(extra>4)return false;
+    for(size_t start=0;start<=extra;++start){
+        if(actual.compare(start,expected.size(),expected)==0 &&
+           actual.find_first_not_of(u" \r\n",start+expected.size())==std::u16string::npos)
+            return true;
+        if(actual[start]!=u' ' && actual[start]!=u'\r' && actual[start]!=u'\n')break;
+    }
+    return false;
+}
 // Some generators place each letter in its own object. Only join adjoining
 // glyphs of a single style on the same baseline, never across table columns.
 struct NativeRun {
@@ -28,11 +45,13 @@ bool ReadRun(FPDF_PAGE page, FPDF_TEXTPAGE text, int first, NativeRun& run) {
         !(run.right>run.left && run.top>run.bottom)) return false;
     run.end=first+1;
     run.value=ObjectText(obj,text);
-    if (run.value.empty() || run.value.find_first_of(u"\r\n\uFFFD")!=std::u16string::npos) return false;
+    if (run.value.empty() || run.value.find_first_of(u"\r\n")!=std::u16string::npos) return false;
     FS_MATRIX m{};
     float size;
     unsigned r,g,b,a;
-    if (run.value.size()>3 || !FPDFPageObj_GetMatrix(obj,&m) || m.a<=0 || m.b!=0 ||
+    // An isolated undecodable glyph must not make the entire run untappable.
+    // Do not merge it with its neighbours or allow writing U+FFFD back.
+    if (run.value.size()>128 || run.value.find(u'\uFFFD')!=std::u16string::npos || !FPDFPageObj_GetMatrix(obj,&m) || m.a<=0 || m.b!=0 ||
         !FPDFTextObj_GetFontSize(obj,&size) || !FPDFPageObj_GetFillColor(obj,&r,&g,&b,&a)) return true;
     auto font=FPDFTextObj_GetFont(obj);
     float em=m.a*size, prev=m.e;
@@ -54,7 +73,12 @@ bool ReadRun(FPDF_PAGE page, FPDF_TEXTPAGE text, int first, NativeRun& run) {
         prev=n.e;
         auto part=ObjectText(next,text);
         if (l==right && bot==t && (part.empty() || part==u" ")) {space=true;continue;}
-        if (part.empty() || part.size()>3 || part.find_first_of(u"\r\n\uFFFD")!=std::u16string::npos) break;
+        if (part.empty() || part.size()>128 || part.find_first_of(u"\r\n\uFFFD")!=std::u16string::npos) break;
+        // Generators may split words into arbitrarily sized chunks for kerning.
+        // Keep separate words/columns independent even if both happen to be short.
+        const float gap=l-run.right;
+        if (!space &&
+            (gap>0.22f*em || gap< -0.30f*em)) break;
         if (space && run.value.back()!=u' ' && part.front()!=u' ') run.value+=u' ';
         space=false;
         run.value+=part;
@@ -77,15 +101,49 @@ bool RemoveRange(FPDF_PAGE page, int start, int end) {
 
 // Subsetted fonts may retain valid Unicode mappings but have blank glyphs.
 // Prefer the explicit substitute-font path over a successful but invisible edit.
-bool SubsetSupports(FPDF_PAGE page,FPDF_TEXTPAGE text,FPDF_FONT font,const std::u16string& value){
+bool SubsetSupports(FPDF_DOCUMENT doc,int index,FPDF_PAGE page,FPDF_TEXTPAGE text,FPDF_FONT font,const std::u16string& value){
     char name[256]{};
     if(FPDFFont_GetBaseFontName(font,name,sizeof(name))<8 || name[6]!='+')return true;
     std::u16string needed=value;
-    for(int i=0;i<FPDFPage_CountObjects(page) && !needed.empty();++i){
-        auto obj=FPDFPage_GetObject(page,i);
-        if(!EditableText(obj) || FPDFTextObj_GetFont(obj)!=font)continue;
-        for(auto c:ObjectText(obj,text))needed.erase(std::remove(needed.begin(),needed.end(),c),needed.end());
+    auto inspect=[&](FPDF_PAGE source, FPDF_TEXTPAGE contents) {
+        const int count=FPDFPage_CountObjects(source);
+        for(int i=0;i<count && !needed.empty();++i){
+            auto obj=FPDFPage_GetObject(source,i);
+            if(!EditableText(obj) || FPDFTextObj_GetFont(obj)!=font)continue;
+            for(auto c:ObjectText(obj,contents))
+                needed.erase(std::remove(needed.begin(),needed.end(),c),needed.end());
+        }
+    };
+    inspect(page,text);
+    // A subset can be shared by many pages. Only accept the exact same font
+    // handle. Check nearby pages and the first/last page without scanning
+    // entire books or disturbing the LRU containing the active page.
+    const int pages=FPDF_GetPageCount(doc);
+    auto inspectPage=[&](int other){
+        if(needed.empty() || other<0 || other>=pages || other==index)return;
+        auto neighbour=FPDF_LoadPage(doc,other);
+        if(!neighbour)return;
+        // Most pages won't share the font. Don't build a text layer for them.
+        const int count=FPDFPage_CountObjects(neighbour);
+        for(int i=0;i<count;++i){
+            auto candidate=FPDFPage_GetObject(neighbour,i);
+            if(!EditableText(candidate) || FPDFTextObj_GetFont(candidate)!=font)continue;
+            auto contents=FPDFText_LoadPage(neighbour);
+            if(contents){
+                inspect(neighbour,contents);
+                FPDFText_ClosePage(contents);
+            }
+            break;
+        }
+        FPDF_ClosePage(neighbour);
+    };
+    constexpr int radius=4;
+    for(int distance=1;distance<=radius && !needed.empty();distance++){
+        inspectPage(index-distance);
+        inspectPage(index+distance);
     }
+    if(index>radius)inspectPage(0);
+    if(pages-1-index>radius)inspectPage(pages-1);
     return needed.empty();
 }
 
@@ -93,11 +151,21 @@ bool FitRun(FPDF_PAGEOBJECT obj,const NativeRun& run) {
     FS_MATRIX m{};
     float l,b,r,t;
     if (!FPDFPageObj_GetMatrix(obj,&m) || !FPDFPageObj_GetBounds(obj,&l,&b,&r,&t) || !(r>l && t>b)) return false;
-    if(m.b!=0 || m.a<=0) return true;
-    if (r<=run.right || run.right<=m.e || r<=m.e) return true;
-    const float scale=(run.right-m.e)/(r-m.e);
-    m.a*=scale;
-    m.c*=scale;
+    // Fit along the writing axis. Quarter turns are common on shipping
+    // labels and vertical table headings. Leave oblique transforms alone.
+    if(m.b==0 && m.a!=0){
+        const float limit=m.a>0?run.right-m.e:m.e-run.left;
+        const float length=m.a>0?r-m.e:m.e-l;
+        if(limit<=0 || length<=limit)return true;
+        m.a*=limit/length;
+        m.c*=limit/length;
+    }else if(m.a==0 && m.b!=0){
+        const float limit=m.b>0?run.top-m.f:m.f-run.bottom;
+        const float length=m.b>0?t-m.f:m.f-b;
+        if(limit<=0 || length<=limit)return true;
+        m.b*=limit/length;
+        m.d*=limit/length;
+    }else return true;
     return FPDFPageObj_SetMatrix(obj,&m);
 }
 
@@ -163,8 +231,8 @@ Java_dev_offlineoffice_pdf_PdfiumNative_replaceText(JNIEnv* env, jclass, jlong h
     NativeRun run;
     if (!ReadRun(page,text,id,run) || run.value!=JavaToWide(env,original)) return JNI_FALSE;
     const auto value = JavaToWide(env, replacement);
-    if (env->ExceptionCheck() || value.find(u'\0') != std::u16string::npos) return JNI_FALSE;
-    if(!value.empty() && !SubsetSupports(page,text,FPDFTextObj_GetFont(obj),value)) return JNI_FALSE;
+    if (env->ExceptionCheck() || value.find(u'\0') != std::u16string::npos || value.find(u'\uFFFD')!=std::u16string::npos) return JNI_FALSE;
+    if(!value.empty() && !SubsetSupports(d->doc,index,page,text,FPDFTextObj_GetFont(obj),value)) return JNI_FALSE;
     // Never retain a character map across a content mutation.
     FPDFText_ClosePage(d->textPage);
     d->textPage = nullptr;
@@ -178,7 +246,7 @@ Java_dev_offlineoffice_pdf_PdfiumNative_replaceText(JNIEnv* env, jclass, jlong h
         // font can silently discard characters. Check before writing streams.
         auto updated = FPDFText_LoadPage(page);
         if (updated) {
-            ok = ObjectText(obj, updated) == value;
+            ok = MatchesEdit(obj,updated,value);
             FPDFText_ClosePage(updated);
         }
     }
@@ -202,7 +270,7 @@ Java_dev_offlineoffice_pdf_PdfiumNative_substituteText(JNIEnv* env, jclass, jlon
     NativeRun run;
     if (!ReadRun(page,text,id,run) || run.value!=JavaToWide(env,original)) return JNI_FALSE;
     auto value = JavaToWide(env, replacement);
-    if (env->ExceptionCheck() || value.empty() || value.find(u'\0') != std::u16string::npos) return JNI_FALSE;
+    if (env->ExceptionCheck() || value.empty() || value.find(u'\0') != std::u16string::npos || value.find(u'\uFFFD')!=std::u16string::npos) return JNI_FALSE;
     float size;
     unsigned int red, green, blue, alpha;
     FS_MATRIX m{};
@@ -229,7 +297,7 @@ Java_dev_offlineoffice_pdf_PdfiumNative_substituteText(JNIEnv* env, jclass, jlon
         EvictPage(d,index); return JNI_FALSE;
     }
     auto updated = FPDFText_LoadPage(page);
-    bool ok = updated && ObjectText(obj,updated) == value;
+    bool ok = updated && MatchesEdit(obj,updated,value);
     if (updated) FPDFText_ClosePage(updated);
     if (ok) ok = FPDFPage_GenerateContent(page);
     EvictPage(d,index);
@@ -346,7 +414,7 @@ bool RebuildScanPage(Document* d, FPDF_PAGE page, FPDF_BITMAP pixels,
     bool ok=FPDFPage_CountObjects(page)==static_cast<int>(words.size()+1);
     for (size_t i=0; ok && i<words.size(); ++i) {
         auto obj=FPDFPage_GetObject(page,i+1);
-        ok=EditableText(obj) && ObjectText(obj,text)==words[i];
+        ok=EditableText(obj) && MatchesEdit(obj,text,words[i]);
     }
     FPDFText_ClosePage(text);
     return ok && FPDFPage_GenerateContent(page);

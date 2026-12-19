@@ -33,7 +33,9 @@ class AutoSaveHomeTest {
 
     @Test fun privateTabKeepsEditsButSkipsHistory() = exercise(true,false,true)
     @Test fun versioningStoresPreEditBytes() = exercise(true,false,false,true)
-    private fun exercise(writable: Boolean, conflict: Boolean, privateMode:Boolean=false,versions:Boolean=false) {
+    @Test fun resumeLastCursor() = exercise(true,false,resume=true)
+    @Test fun optOutStartsAtTop() = exercise(true,false,resume=false)
+    private fun exercise(writable: Boolean, conflict: Boolean, privateMode:Boolean=false,versions:Boolean=false,resume:Boolean?=null) {
         val app = RuntimeEnvironment.getApplication()
         val preferences=dev.offlineoffice.app.data.Settings(app)
         preferences.setPrivateMode(privateMode)
@@ -78,6 +80,19 @@ class AutoSaveHomeTest {
                     assertEquals(1, writes.get())
                     val history=dev.offlineoffice.app.data.VersionHistory(File(app.noBackupFilesDir,"versions")).list()
                     if(versions)assertEquals("alpha",history.single().file.readText())
+                    if(resume!=null){
+                        app.getSharedPreferences("settings",0).edit().putBoolean("resumePosition",resume).commit()
+                        session.state.edit{ selection=androidx.compose.ui.text.TextRange(3) }
+                        manager.close(id)
+                        manager.tabs.first{it.isEmpty()}
+                        val newId=checkNotNull(manager.open(uri,OpenOrigin.PICKER,"text/plain"))
+                        val loaded=manager.sessions.first{it[newId] is SessionState.Ready || it[newId] is SessionState.Failed}
+                        val reopened=(loaded[newId] as SessionState.Ready).session as TextSession
+                        assertEquals(if(resume)3 else 0,reopened.state.selection.start)
+                        assertEquals("edited",reopened.state.text.toString())
+                        manager.close(newId)
+                        manager.tabs.first{it.isEmpty()}
+                    }
                     if(privateMode){
                         assertTrue(manager.recents.first().isEmpty())
                         assertTrue(history.isEmpty())

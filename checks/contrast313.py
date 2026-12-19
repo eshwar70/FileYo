@@ -9,7 +9,7 @@ for line in src.splitlines():
     if ' -> if(black)' not in line:continue
     ratios=[]
     for n,bg in enumerate(re.findall(r'0xff([0-9a-fA-F]{6})',line)):
-        a,b=sorted([lum('E3ECE9' if n<4 else '182b29'),lum(bg)])
+        a,b=sorted([lum('E7EEEC' if n<4 else '182724'),lum(bg)])
         ratios.append((b+.05)/(a+.05))
         count+=1
     assert min(ratios)>=4.5

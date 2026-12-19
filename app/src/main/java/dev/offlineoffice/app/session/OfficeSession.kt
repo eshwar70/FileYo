@@ -42,6 +42,19 @@ class OfficeSession(
 
     /** The engine edits this copy in place. */
     private lateinit var working: File
+    internal suspend fun headings() = withContext(Dispatchers.IO) {
+        // Export current edits to a disposable snapshot. Never change the original or its dirty flag.
+        val snapshot=if(document.modified.value) File(workDir,"outline-"+java.util.UUID.randomUUID()+".docx") else null
+        try {
+            snapshot?.let { document.exportFile(it) }
+            (snapshot?:working).inputStream().use { dev.offlineoffice.app.doc.wordOutline(it) }
+                .lineSequence().filter { it.startsWith("#") && it.trimStart('#',' ').isNotEmpty() }
+                .take(300).map { it.take(180) }.toList()
+        } finally { snapshot?.delete() }
+    }
+    internal fun savedPresentation():File? = working.takeIf {
+        it.extension.equals("pptx",true) && !document.modified.value
+    }
     internal suspend fun readCues() = withContext(Dispatchers.IO) { dev.offlineoffice.app.doc.speakerNotes(working) }
 
     lateinit var document: OfficeClient
@@ -73,10 +86,16 @@ class OfficeSession(
         document = OfficeClient(context)
         scope.launch { document.modified.collect { if (it) _dirty.value = true } }
         scope.launch { document.wordCount.collect { line -> line?.let(WriterWordCount::parse)?.let { lastTotals = it } } }
-        document.open(working, darkTheme = darkTheme(), readOnly = readOnly)
+        val view=viewState?.let { runCatching { org.json.JSONObject(it) }.getOrNull() }
+        document.open(working, darkTheme = darkTheme(), readOnly = readOnly,
+            part=view?.optInt("part") ?: 0,zoom=view?.optInt("officeZoom") ?: 0,cell=view?.optString("officeCell").orEmpty())
     }
 
-    override fun captureViewState(): String? = null
+    override fun captureViewState(): String? {
+        if(!::document.isInitialized)return null
+        val page=document.page.value ?:return null
+        return org.json.JSONObject().put("part",page.first).put("officeZoom",document.zoomLevel).put("officeCell",document.activeCell).toString()
+    }
 
     override suspend fun wordCount(): WordCount {
         if (document.state.value != OfficeClient.State.Ready) return WordCount(null, null, "The document is still opening.")

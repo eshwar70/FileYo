@@ -22,16 +22,13 @@ import java.io.File
 internal fun ToolHub(close:()->Unit, hideUnused:Boolean) {
     var page by rememberSaveable{mutableStateOf("")}
     var expand by rememberSaveable{mutableStateOf(false)}
-    var photo by rememberSaveable { mutableStateOf<Uri?>(null) }
-    val pick=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){ photo=it }
     val back={page=""}
     when(page){
+        "rows"->WorkbookRows(back)
         "sync"->FolderCopies(back)
         "pdf"->PdfWorkbench(back)
         "visual"->VisualCompare(back)
-        "template"->TemplateDesk(back)
-        "note"->NoteDialog("",back)
-        "compare","inspect","search"->ReviewPane(page,back)
+        "compare","search"->ReviewPane(page,back)
         "storage"->StoragePane(back)
         else->ToolWindow("Document tools",close){
             Column(Modifier.verticalScroll(rememberScrollState()).padding(vertical=12.dp),verticalArrangement=Arrangement.spacedBy(10.dp)){
@@ -46,20 +43,16 @@ internal fun ToolHub(close:()->Unit, hideUnused:Boolean) {
                 tile("Compare documents","Check two saved files for text changes or exact duplicates"){page="compare"}
                 tile("Compare pages","Compare two PDFs or images side by side"){page="visual"}
                 tile("PDF organizer","Merge, split, stamp and create handouts"){page="pdf"}
-                tile("Edit a picture","Crop, rotate, adjust and export an image or PDF"){pick.launch(arrayOf("image/*"))}
-                tile("Templates & mail merge","Start from a reusable layout"){page="template"}
                 if(hideUnused && !expand) TextButton({expand=true}){Text("Show more tools")}
                 else {
-                    tile("Inspect document","Review dates, invoice lines, contacts and Office file details"){page="inspect"}
                     tile("Search documents","Search text and find duplicates in selected local files"){page="search"}
-                    tile("Quick note","Write a new plain text file"){page="note"}
+                    tile("Excel rows","Enter data or edit rows in a workbook copy"){page="rows"}
                     tile("Sync copies","Keep a second folder up to date without overwriting changes"){page="sync"}
                     tile("Device storage","Check local copies and temporary data"){page="storage"}
                 }
             }
         }
     }
-    photo?.let{ImageStudio(it,"Picture editor"){photo=null}}
 }
 
 @Composable
@@ -86,6 +79,7 @@ private fun ReviewPane(mode:String,close:()->Unit){
         onDispose{prefs.unregisterOnSharedPreferenceChangeListener(listener)}
     }
     val compare=mode=="compare"
+    var compareHidden by remember(inputs){mutableStateOf(false)}
     val single=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){uri->
         if(uri!=null)inputs=ArrayList(inputs).apply{if(target>=size)add(uri) else set(target,uri)}
     }
@@ -106,7 +100,7 @@ private fun ReviewPane(mode:String,close:()->Unit){
                 .onFailure{android.widget.Toast.makeText(context,"Could not save the report",android.widget.Toast.LENGTH_LONG).show()}
         }
     }
-    ToolWindow(when(mode){"compare"->"Compare documents";"inspect"->"Inspect document";else->"Search documents"},close){
+    ToolWindow(if(compare)"Compare documents" else "Search documents",close){
         Column(Modifier.padding(vertical=10.dp).verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(8.dp)){
             Text("Use saved files. Text comparison covers modern Office files, PDFs with selectable text and UTF-8 text. Visual layout and unsaved changes are excluded.",style=MaterialTheme.typography.bodySmall)
             if(search){
@@ -124,9 +118,15 @@ private fun ReviewPane(mode:String,close:()->Unit){
                     if(useIndex)Text("Rechecks file bytes every time. Turn off to clear the index.",style=MaterialTheme.typography.bodySmall)
                 }
                 OutlinedTextField(query,{query=it},label={Text("Search text or leave blank for duplicates")},enabled=!running)
-            } else for(i in 0..if(compare)1 else 0){
+            } else for(i in 0..1){
                 OutlinedButton({target=i;single.launch(arrayOf("*/*"))},Modifier.fillMaxWidth(),enabled=!running && inputs.size>=i){
                     Text(names[i]?:if(i==0)"Choose original" else "Choose revision")
+                }
+            }
+            if(compare && inputs.size==2 && (0..1).all{names[it]?.endsWith(".xlsx",true)==true}){
+                Row(verticalAlignment=androidx.compose.ui.Alignment.CenterVertically){
+                    Checkbox(compareHidden,{compareHidden=it;report=""},enabled=!running)
+                    Text("Include hidden sheets, rows and columns in the cell report")
                 }
             }
             if(running) {
@@ -169,19 +169,30 @@ private fun ReviewPane(mode:String,close:()->Unit){
                             results.toString().ifBlank{"No matches found."}
                         }else{
                             val a=reviewFile(context,inputs[0])
-                            if(compare){
+                            run {
                                 val b=reviewFile(context,inputs[1])
-                                val diff=when{
+                                val cells=if(a.hash!=b.hash && a.name.endsWith(".xlsx",true) && b.name.endsWith(".xlsx",true)){
+                                    withContext(Dispatchers.IO){
+                                        fun read(uri:Uri)=checkNotNull(context.contentResolver.openInputStream(uri)).use{RowBook(it,compareOnly=true,includeHidden=compareHidden).sheets}
+                                        try{
+                                            val original=read(inputs[0])
+                                            ensureActive()
+                                            compareCells(original,read(inputs[1]))+"\n"
+                                        }catch(e:CancellationException){throw e}
+                                        catch(e:Exception){"Cell comparison unavailable for this workbook pair. Showing text review.\n\n"}
+                                    }
+                                }else ""
+                                val diff=cells+when{
                                     a.hash==b.hash->"Files are byte-for-byte identical."
                                     a.body.isBlank()||b.body.isBlank()->"Files differ. No comparable text in at least one file. For image pages, try OCR first."
                                     else->"− Original   + Revision\n"+withContext(Dispatchers.Default){compareLines(a.body,b.body)}
                                 }
                                 "${a.name} · ${a.details}\n${b.name} · ${b.details}\n\n$diff"
-                            } else "${a.name}\n${a.details}\n\nPossible matches by line\n"+withContext(Dispatchers.Default){insights(a.body)}+"\n\nText preview (first 12,000 characters)\n"+a.body.take(12000)
+                            }
                         }
                     }catch(e:CancellationException){"Cancelled"}catch(e:Exception){e.message?:"Could not read this file."}finally{running=false}
                 }
-            }, enabled=inputs.size>=if(compare)2 else 1){Text(if(compare)"Compare" else if(search)"Search" else "Inspect")}
+            }, enabled=inputs.size>=if(compare)2 else 1){Text(if(compare)"Compare" else "Search")}
             if(report.isNotBlank()){
                 if(!running)TextButton({save.launch("FileYo report.txt")}){Text("Save report")}
                 SelectionContainer{Text(report,style=MaterialTheme.typography.bodyMedium)}
@@ -200,7 +211,7 @@ private fun StoragePane(close:()->Unit){
     LaunchedEffect(refresh){
         message=withContext(Dispatchers.IO){
             fun size(f:File)=Formatter.formatFileSize(context,f.walkTopDown().filter{it.isFile}.sumOf{it.length()})
-            "Office engine cache · ${size(File(context.codeCacheDir,"fileyo-office"))}\n\nWorking copies · ${size(File(context.filesDir,"working"))}\n\nRecovery · ${size(File(context.filesDir,"recovery"))}\n\nRecent copies · ${size(File(context.filesDir,"recent-copies"))}\n\nSaved versions · ${size(File(context.noBackupFilesDir,"versions"))}\n\nShared previews · ${size(File(context.cacheDir,"share"))}\n\nTemporary files (including previews) · ${size(context.cacheDir)}\n\nAvailable · ${Formatter.formatFileSize(context,context.filesDir.usableSpace)}"
+            "Office engine files on disk · ${size(File(context.codeCacheDir,"fileyo-office"))}\n\nWorking copies · ${size(File(context.filesDir,"working"))}\n\nRecovery · ${size(File(context.filesDir,"recovery"))}\n\nRecent copies · ${size(File(context.filesDir,"recent-copies"))}\n\nSaved versions · ${size(File(context.noBackupFilesDir,"versions"))}\n\nShared previews · ${size(File(context.cacheDir,"share"))}\n\nTemporary files (including previews) · ${size(context.cacheDir)}\n\nAvailable · ${Formatter.formatFileSize(context,context.filesDir.usableSpace)}"
         }
     }
     ToolWindow("Device storage",close){
@@ -217,6 +228,7 @@ private fun StoragePane(close:()->Unit){
             }
         }){Text("Clear shares older than 24 hours")}
         if(cleared.isNotEmpty())Text(cleared)
+        Text("Office releases its expanded library when the editor process exits. Temporary exports and shared rows older than 24 hours are cleared on startup. Recovery and saved versions are kept.")
         Text("These are selected private folders. Saved documents stay in the location you chose. Manage previous versions in Settings → Saving.")
         }
     }

@@ -46,8 +46,9 @@ enum class DrawTool(val hint: String) {
 
 /** Strokes being drawn on one page, committed together as one drawing. */
 class InkDraft(val page: Int) {
-    val strokes = mutableStateListOf<FloatArray>()
-    var current by mutableStateOf<FloatArray?>(null)
+    val strokes = mutableStateListOf<Pair<FloatArray, Float>>()
+    internal var current by mutableStateOf<StrokePoints?>(null)
+    var length by mutableIntStateOf(0)
 }
 
 /** A rectangle or ellipse being dragged out on [page], in display points. */
@@ -93,6 +94,8 @@ class PdfViewerState(
 
     var reviewWords by mutableStateOf<List<Pair<dev.offlineoffice.pdf.PdfTextRun,Float>>>(emptyList())
     var reviewRevision by mutableIntStateOf(-1)
+    var scanArea by mutableStateOf<PageRect?>(null)
+    var scanRequest by mutableIntStateOf(0)
     var scannedPage by mutableIntStateOf(-1)
     var editTextMode by mutableStateOf(false)
     var textTarget by mutableStateOf<dev.offlineoffice.pdf.PdfTextRun?>(null)
@@ -108,6 +111,7 @@ class PdfViewerState(
         tool = null
         textTarget = null
         reviewWords=emptyList()
+        scanArea = null
         scannedPage = -1
         editTextMode = !editTextMode
     }
@@ -119,6 +123,7 @@ class PdfViewerState(
     var signatureTarget by mutableStateOf<SignatureTarget?>(null)
 
     // drawing, shapes and notes
+    var stylusOnly by mutableStateOf(false)
     var drawTool by mutableStateOf<DrawTool?>(null)
     /** The chosen pen's colour and thickness (see [PenStore]). */
     var inkColor by mutableIntStateOf(INK_COLORS[0])
@@ -527,22 +532,23 @@ class PdfViewerState(
         shape = null
     }
 
-    fun drawStart(page: Int, x: Float, y: Float) {
+    fun drawStart(page: Int, x: Float, y: Float, pressure: Float = 0f) {
         when (drawTool) {
             DrawTool.INK -> {
                 // Strokes on another page start a new drawing there.
                 if (ink?.page != page) commitInk()
                 val draft = ink ?: InkDraft(page).also { ink = it }
-                draft.current = floatArrayOf(x, y)
+                draft.current = StrokePoints().apply { add(x,y,pressure) }
+                draft.length = 2
             }
             DrawTool.RECT, DrawTool.ELLIPSE -> shape = ShapeDraft(page, x, y, x, y)
             null -> Unit
         }
     }
 
-    fun drawMove(page: Int, x: Float, y: Float) {
+    fun drawMove(page: Int, x: Float, y: Float, pressure: Float = 0f) {
         when (drawTool) {
-            DrawTool.INK -> ink?.takeIf { it.page == page }?.let { draft -> draft.current = draft.current?.plus(floatArrayOf(x, y)) }
+            DrawTool.INK -> ink?.takeIf { it.page == page }?.let { draft -> draft.current?.let { it.add(x,y,pressure); draft.length = it.size } }
             DrawTool.RECT, DrawTool.ELLIPSE -> shape = shape?.takeIf { it.page == page }?.copy(endX = x, endY = y)
             null -> Unit
         }
@@ -551,7 +557,7 @@ class PdfViewerState(
     fun drawEnd() {
         when (drawTool) {
             DrawTool.INK -> ink?.let { draft ->
-                draft.current?.takeIf { it.size >= 4 }?.let { draft.strokes += it }
+                draft.current?.takeIf { it.size >= 4 }?.let { draft.strokes.add(it.data.copyOf(it.size) to it.width) }
                 draft.current = null
             }
             DrawTool.RECT, DrawTool.ELLIPSE -> {
@@ -571,7 +577,16 @@ class PdfViewerState(
         ink = null
         val strokes = draft.strokes.toList()
         if (strokes.isEmpty()) return
-        scope.launch { if (!session.addInk(draft.page, strokes, inkColor, inkWidth)) onMessage("Could not add the drawing") }
+        val color = inkColor
+        val width = inkWidth
+        scope.launch {
+            for ((factor, points) in strokes.groupBy({it.second},{it.first})) {
+                if (!session.addInk(draft.page, points, color, width * factor)) {
+                    onMessage("Could not add every stroke. Check the drawing before saving.")
+                    break
+                }
+            }
+        }
     }
 
     /** Adds the note being placed, with [text]. */

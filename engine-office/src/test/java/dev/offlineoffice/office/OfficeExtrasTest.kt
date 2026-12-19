@@ -27,6 +27,21 @@ class OfficeExtrasTest {
         }
     }
 
+    @Test fun slideShapesUseCompleteBundledInsertionCommands() {
+        val actions = OfficeAction.entries.filter { it.name.startsWith("SHAPE_") }
+        assertEquals(24, actions.size)
+        assertEquals(actions.size, actions.distinctBy { it.script() }.size)
+        val bundle = java.io.File("../third_party/lok/assets/dist/bundle.js")
+        val source = if (bundle.isFile) bundle.readText().replace("\\\n", "") else null
+        for (action in actions) {
+            assertEquals("presentation", action.type)
+            assertTrue(action.group in setOf("Shapes", "Arrows"))
+            val command = action.script().substringAfter("map.sendUnoCommand('.uno:").substringBefore("')")
+            assertTrue(command.matches(Regex("[A-Za-z0-9.-]+")))
+            if (source != null) assertTrue(command, source.contains("uno:\"$command\""))
+        }
+    }
+
     @Test fun expandedFormulaReferences() {
         assertEquals("=STDEV(B3:C12)", SheetFunction.STDEV.formula("b3:c12"))
         assertEquals("=COUNTBLANK(A1:A2)", SheetFunction.COUNTBLANK.formula("a1:A2"))

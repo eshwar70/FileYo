@@ -41,7 +41,7 @@ public class ConvertHomeTest {
             settle();
             settle();
             root.draw(new Canvas(Bitmap.createBitmap(root.getWidth(),root.getHeight(),Bitmap.Config.ARGB_8888)));
-            hit(root,282,197);
+            assertTrue(ToolsHomeTestKt.clickLabel(root,"Convert"));
             for(int frame=0;frame<12;frame++){androidx.compose.runtime.snapshots.Snapshot.Companion.sendApplyNotifications();settle();Thread.sleep(50);}
             settle();
             android.app.Dialog menu=org.robolectric.shadows.ShadowDialog.getLatestDialog();

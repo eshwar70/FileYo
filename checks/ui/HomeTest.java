@@ -75,7 +75,7 @@ public class HomeTest {
             try(OutputStream out=new FileOutputStream(new File(folder,"home.png"))) {
                 image.compress(Bitmap.CompressFormat.PNG,100,out);
             }
-            hit(v,120,125);
+            assertTrue(ToolsHomeTestKt.clickLabel(v,"Open file"));
             ShadowActivity activity=Shadows.shadowOf(a);
             Intent launch=activity.getNextStartedActivity();
             assertNotNull("Open file should launch Android's picker",launch);

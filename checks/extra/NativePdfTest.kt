@@ -31,5 +31,8 @@ class NativePdfTest {
         val input=Uri.fromFile(File(app.cacheDir,"plain.txt").apply{writeText("Text conversion")})
         Conversion.TEXT_PDF.convert(app,app.tabs,listOf(input),file)
         assertTrue(file.readBytes().take(5).toByteArray().decodeToString()=="%PDF-")
+        val out=File(System.getProperty("folio.output")).apply { mkdirs() }
+        file.copyTo(File(out,"text32.pdf"),true)
+        dev.offlineoffice.app.doc.writeTextPdf(File(out,"md32.pdf"),"# Header (test)\n"+"Budget line\n".repeat(120),true)
     }
 }

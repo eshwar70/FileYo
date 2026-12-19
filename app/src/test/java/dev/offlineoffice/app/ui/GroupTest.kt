@@ -5,15 +5,16 @@ import org.junit.Test
 class GroupTest{
     @Test fun outputsPartitionTheEntireMenu(){
         val choices=Destination.entries.flatMap{it.choices}
-        assertEquals(19,choices.size)
+        assertEquals(31,choices.size)
         assertEquals(Conversion.entries.toSet(),choices.toSet())
         assertEquals(Destination.PDF,Destination.entries.first())
         assertEquals(Destination.EXCEL,Destination.entries[1])
         assertTrue(Conversion.WORD_EXCEL in Destination.EXCEL.choices)
-        assertEquals(listOf(4,4,6,2,1,1,1),Destination.entries.map{it.choices.size})
+        assertEquals(listOf(6,6,9,2,5,1,1,1),Destination.entries.map{it.choices.size})
     }
-    @Test fun jsonUsesActualSuffix(){
-        assertEquals(listOf(Conversion.CSV_JSON),Destination.JSON.choices)
+    @Test fun removedOutputsUnavailable(){
+        assertTrue(Conversion.entries.none{it.extension in setOf("zip","json","html","md")})
+        assertTrue(Conversion.JSON_EXCEL in Destination.EXCEL.choices)
         assertEquals(listOf(Conversion.PDF_CSV),Destination.CSV.choices)
     }
 }

@@ -1,10 +1,32 @@
-# FileYo 3.1.1 for ARM64 Android
+# FileYo 3.2.4 for ARM64 Android
 
-This APK is intended for 64-bit ARM devices running Android 12 or later, including the Galaxy S25 Ultra. Install it over FileYo 3.1.0 or 3.1.1 builds 26 through 28 with the same signing certificate. Keep backups of important work.
+This APK is intended for 64-bit ARM devices running Android 12 or later, including the Galaxy S25 Ultra. Install it over FileYo 3.2.3 with the same signing certificate. Keep backups of important work.
+
+## Paper Studio launcher icon
+
+The full-color icon uses a white background in light and dark modes. The ribbon uses 70% of the standard visible height. Android themed icons may replace the colors with a system tint and show the ribbon silhouette. Launcher masks and scaling vary by device.
+
+## Motion in 3.2.3
+
+In Settings, expand **Accent, text size and motion**. Choose **Standard** for the full transitions or **Quick** for shorter ones. Reduced motion and Android's system animation controls can skip animations. If nothing moves, check both settings. Battery Saver can suppress decorative shimmer.
+
+The New button expands into the creation menu. Appearance changes spread from the option you tap. Swipe the conversion cards horizontally or tap a side preview. Drag files by the handle. A completed circle and tick confirms a successful save.
+
+## Changes in 3.2.2
+
+Document tools now contains Compare documents, Compare pages, PDF organizer, Search documents, Excel rows, Sync copies and Device storage. If you hide unused tools, tap Show more tools. Convert files keeps JSON and Markdown as inputs. Open pictures in read-only preview. Shared plain text can be saved as a text file.
 
 ## First Office document
 
-All engine bytes are included. No internet connection or separate download is needed. Leave at least 200 MB free after installation, plus room for your documents. The first Word, Excel or PowerPoint open unpacks the engine into private storage and takes longer. FileYo verifies the engine before loading it. Android can clear this cache. If that happens, Office will prepare it again from the installed APK. PDF viewing and editing do not need this step.
+All engine bytes are included. No internet connection or separate download is needed. Leave at least 200 MB free after installation, plus room for your documents. Each new Office engine process expands and verifies the bundled engine. The expanded 161.9 MB copy is unlinked after loading. Android can continue using the blocks until that process exits. Expect slower cold opens. PDF viewing and editing skip this step. The APK size is different from total on-device storage. Runtime files, Android compilation, recovery, copies, optional versions and your documents take additional space.
+
+## What's new in 3.2.1
+
+- Hold the six-dot handle on grid cards to reorder within the current group. Swipe to share or request deletion. Search inside up to 100 recent files. PDF OCR searches up to 20 pages per file. The optional search cache lives in memory until you close search.
+- From PDF editing, try Edit table or reflow lines for compatible native text. Create form creates a one-page copy with new fields on a rendered background. In compression, choose Keep interactive objects to avoid flattening supported documents. Keep the original and reopen the result.
+- In Word, reopen Outline after changes to refresh headings. In Excel, try fx, Quick chart or Compare documents. Quick chart inserts a picture. Use the engine chart command for an editable chart.
+- Supported PPTX decks have selected transitions and local MP4 playback. Object animation timelines are unsupported.
+- Choose printed appearance for supported conversions when layout matters more than editability.
 
 ## Saving edits
 
@@ -37,8 +59,7 @@ Offline Latin OCR works best with clean, upright pages containing one full-page 
 ## Document tools
 
 * Compare saved files for line differences or exact matches. Compare pages for visual changes in PDF and image previews. A match in extracted text does not establish identical formatting. Use the original document to confirm changes.
-* Inspect a document for details and possible invoice lines. Search a selection of local files. Add tags from Recent files. Storage shows private data use.
-* Edit a picture and export a new PNG, JPEG or PDF. The editor works at a maximum edge of 1,800 pixels. Keep your original for full resolution.
+* Search a selection of local files. Add tags from Recent files. Storage shows private data use.
 * Use PDF organizer for selected pages, merging, numbering, watermarks and handouts. In a PDF, **Compress** targets 1, 2 or 5 MB. It writes a separate image PDF in Downloads/FileYo. Targets are estimates. Compression can reduce readability and removes interactive content and protection. OCR can add searchable text. Check results before sharing. Treat image masking as a visual tool. Do not rely on it for confidential redaction or signature validity.
 
 ## Convert files
@@ -48,7 +69,7 @@ Choose a conversion and files. For batches, select a destination folder. Retry f
 * Export Office files to PDF. Reorder existing photos and set paper, margins and quality before creating a PDF.
 * PDF to Word offers editable text or page pictures. Pictures preserve appearance but have no editable paragraphs. PDF to PowerPoint uses slide pictures.
 * Extract tables from PDFs and images into Excel. Review column alignment and totals. Recognition can miss cells, especially with faint borders and rotated text. CSV and TSV conversions keep values as text.
-* Other choices include image text recognition, plain text to Word, text and Markdown to PDF, and CSV or TSV to JSON.
+* Other choices include image text recognition, plain text to Word, text and Markdown to PDF, and CSV or TSV to Excel.
 
 For important documents, first save a copy and reopen it in the intended reader. Advanced Office objects, tracked edits, macros and encrypted or signed files may change during export.
 
@@ -68,7 +89,7 @@ For important documents, first save a copy and reopen it in the intended reader.
 
 **Document tools** includes a saved search set of up to 25 selected links, a storage breakdown with cleanup of old shared copies, and Sync copies. Sync runs only on request, compares saved bytes and keeps both versions if they differ. Select on-device locations for offline operation. Files up to 256 MiB each are supported. An Android provider may handle uploads independently. FileYo cannot confirm remote sync.
 
-**Convert files** offers 19 conversion types, including editable Word tables from PDF, PDF to CSV and Markdown to Word. Review the destination and table boundaries before exporting. For Excel row entry or mail merge, open Templates & mail merge. Row entry creates a new workbook. It does not change existing Excel rows.
+**Convert files** offers 31 conversion types, including editable Word tables from PDF, PDF to CSV and Markdown to Word. Review the destination and table boundaries before exporting. Use Document tools → Excel rows to enter records or edit eligible workbooks in a separate copy.
 
 **PDF** offers field review, scan fitting, selected-line preservation, bookmark splitting for supported outlines and additional export checks. Scanned page reconstruction and compressed output can change image detail or move content. Keep important originals. PDF protection and certificate validity may be lost after export.
 
@@ -77,13 +98,17 @@ For important documents, first save a copy and reopen it in the intended reader.
 ## Changes in build 27
 
 - **Appearance** is under the three-dot menu. The application and paper colors can be set independently. The color choices apply to the app UI. Original document colors, images and Android’s system picker may differ. Auto follows the device’s light or dark theme. Large text and narrow screens can scroll the appearance bar sideways.
-- **Convert files** starts with PDF. Swipe horizontally or tap Next and Back for Excel, Word, Text, PowerPoint, CSV and JSON. Scroll inside a card for more actions. Word to Excel imports each DOCX body table as its own sheet of text. Nested tables and formatting are unsupported. Word has options for editable text, approximate tables or page pictures. The source and destination pickers still support batches. A check appears for a verified conversion. Failed batches offer retry.
+- **Convert files** starts with PDF. Swipe horizontally or tap Next and Back for Excel, Word, Text, PowerPoint, CSV, JPG and PNG. Scroll inside a card for more actions. Word to Excel imports each DOCX body table as its own sheet of text. Nested tables and formatting are unsupported. Word has options for editable text, approximate tables or page pictures. The source and destination pickers still support batches. A check appears for a verified conversion. Failed batches offer retry.
 - **Save feedback** includes a closing ring and animated tick. Check the destination name and reopen important files. FileYo cannot observe a remote provider’s upload queue.
 - **Private search** can keep compact fingerprints for text in saved sets. It checks the source bytes before filtering. Disable indexing to clear it. A fingerprint can reveal information about a file. Keep the switch off for sensitive documents.
 - **Sync copies** can remember file and destination links when the provider grants access. Check folder access before syncing again. It does not overwrite a different file with the same name. It runs on request. For completely offline use, select folders stored on the device.
 - **Workbook rows** support safe edits on a copy of an eligible XLSX. Protected, merged, validated, calculated and otherwise unsupported cells can be locked. Check formulas in a spreadsheet reader after reopening.
 - Review OCR suggestions against the original image. Confidence is an estimate. Text recognition uses the bundled Latin model. Encrypted exports and signed documents need special care. Retain a protected original.
 - Specialist file previews are partial. They may show text, metadata, a drawing or an embedded image without reproducing the entire document. The coverage sheet lists limits.
+
+## Paper Studio launcher icon
+
+The full-color icon uses a white background in light and dark modes. The ribbon uses 70% of the standard visible height. Android themed icons may replace the colors with a system tint and show the ribbon silhouette. Launcher masks and scaling vary by device.
 
 ## Motion and deletion
 
@@ -111,3 +136,20 @@ Use a copy and review changes before replacing important documents. Support is l
 - Open **Templates** from the top-left menu. Recent files are the focus of Home. Use the filter and star controls to narrow the list.
 - Swipe past JSON to return to PDF. Swipe back from PDF for JSON. The arrow buttons also wrap.
 - PDF text editing handles more split text, rotated replacements, and shared font subsets. If the file lacks a glyph, try a different font where offered. Review the saved copy before replacing the original.
+
+## What's new in version 3.2.0, build 30
+
+- **Home** — Open Recent to switch between list and grid or toggle thumbnails. Grid groups starred documents and dates. Grid drag stays within a group. Tap the thumbnail for a larger preview. A missing thumbnail can mean the provider is unavailable or an Office file lacks an embedded cover. The memory cache holds up to 8 MiB.
+- **Select files** — Open the file menu for selection, then share or star multiple entries. Search can inspect up to 100 supported recent files on request.
+- **Appearance** — In Settings, expand Accent, text size and motion to choose Mint, Blue, Lilac or Wallpaper. Use Reduced for fewer effects or Quick for shorter transitions. Theme and document color remain independent.
+- **Resume reading** — Restore positions in recently closed PDFs and text files. Office attempts to restore the last page, sheet or slide and zoom. It cannot restore the exact caret. Turn it off in Settings to start at the beginning when reopening a closed document. Private sessions skip recent history.
+- **PDF** — Review suspected blank or duplicate pages before removal. Matches compare small rendered images, so always inspect the originals. Pen-only ink accepts a stylus, with pressure grouped into three widths. Use the comparison slider to inspect supported text edits. Automatic preview is limited to small unprotected documents.
+- **Office** — During editing use Find a tool to search formatting and document commands. On spreadsheets, select a range and choose Σ Stats. It uses plain decimal numbers from the selection and lists how many values were skipped. Tap Sum, Average or Count to copy. In slide decks, Play creates a temporary PDF for a static presentation. Use the laser and tap the center for controls. Selected transitions and MP4 files are supported in 3.2.1.
+- **Convert** — Find searches 31 conversion choices grouped into 8 outputs. Pin favorites and optionally preview single copies before saving. A preview may contain only an excerpt or a first page. Some file types cannot open automatically.
+- **Export limits** — DOCX outlines and slide conversions use text and headings. Spreadsheet exports are limited to supported visible sheets. EPUB export supports small unencrypted UTF-8 text chapters. Image format support depends on device codecs. The emergency PDF text writer supports printable ASCII, line breaks and tabs with simplified formatting.
+
+In build 30, conversion history is optional and holds up to 20 verified route names with their times. Private mode pauses and hides history. Choose a quality level for supported image conversions. Compare documents can also list cell differences in simple XLSX files.
+
+Extract original JPEGs handles a limited set of unencrypted PDFs. The exported bytes may include hidden or cropped portions of images and embedded metadata. Check before sharing. Always keep the source and review sensitive exports independently.
+
+Check **Alignment guides** when fitting scan text to its original position. Guides appear only on the edited side of the preview.

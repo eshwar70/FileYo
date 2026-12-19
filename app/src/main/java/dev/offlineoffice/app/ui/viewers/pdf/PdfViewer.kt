@@ -154,13 +154,36 @@ fun PdfViewer(session: PdfSession) {
         if (pending != null) {
             MarkActions(state, pending)
         } else if (state.editTextMode) {
+            // Inspect only the settled page. Reading words never rebuilds the page.
+            val page = listState.firstVisibleItemIndex
+            val moving = listState.isScrollInProgress
+            var detecting by remember(page) { mutableStateOf(false) }
+            LaunchedEffect(page, moving) {
+                if (moving || state.scannedPage == page) return@LaunchedEffect
+                state.scanArea = null
+                state.scannedPage = -1
+                state.reviewWords = emptyList()
+                kotlinx.coroutines.delay(360)
+                detecting = true
+                try {
+                    if (!session.passwordProtected && page in session.pageSizes.indices &&
+                        session.scanSource(page,false) && session.pageText(page).isBlank() &&
+                        state.scannedPage == -1 && state.textTarget == null) {
+                        state.reviewRevision = -1
+                        state.scannedPage = page
+                    }
+                } catch (e: Exception) {
+                    if (e is kotlinx.coroutines.CancellationException) throw e
+                    // Manual OCR and editing remain available.
+                } finally { detecting = false }
+            }
             val canUndo by session.canUndo.collectAsState()
             Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = state::undo, enabled = canUndo) {
                         Icon(Icons.AutoMirrored.Outlined.Undo, "Undo")
                     }
-                    Text(if (state.scannedPage >= 0) "Tap a word" else "Tap text or a field", Modifier.weight(1f), style = MaterialTheme.typography.labelLarge)
+                    Text(when { detecting -> "Checking page…" ; state.scannedPage == page && state.reviewRevision < 0 -> "Finding words…" ; state.scannedPage == page && state.reviewWords.isNotEmpty() -> "Tap a word" ; else -> "Tap text or a field" }, Modifier.weight(1f), style = MaterialTheme.typography.labelLarge)
                     ReviewRecognized(state)
                     ScanButton(state)
                     TextButton(onClick = state::toggleTextMode) { Text("Done") }
@@ -294,6 +317,8 @@ private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.detectPi
         var pinching = false
         do {
             val event = awaitPointerEvent(PointerEventPass.Initial)
+            if (state.stylusOnly && state.drawTool == DrawTool.INK &&
+                event.changes.any { it.type == androidx.compose.ui.input.pointer.PointerType.Stylus }) continue
             if (event.changes.count { it.pressed } >= 2) {
                 if (!pinching) {
                     pinching = true
@@ -337,6 +362,8 @@ private fun PdfToolbar(state: PdfViewerState, onThumbnails: () -> Unit, onSign: 
     if (redact) RedactDialog(state) { redact = false }
     var compress by remember { mutableStateOf(false) }
     var forms by remember { mutableStateOf(false) }
+    var designer by remember { mutableStateOf(false) }
+    if(designer) FormDesigner(state){designer=false}
     var flatten by remember { mutableStateOf(false) }
     if (forms) FormReview(state,{forms=false},{forms=false;flatten=true;compress=true})
     if (compress) CompactDialog(state,flatten) { compress=false; flatten=false }
@@ -427,6 +454,7 @@ private fun PdfToolbar(state: PdfViewerState, onThumbnails: () -> Unit, onSign: 
                 Spacer(Modifier.width(4.dp))
                 Text("Sign")
             }
+            if (!state.session.prefersSaveAsNew && state.session.marks.value.isEmpty()) TextButton(onClick={designer=true}) {Text("Create form")}
             if (state.session.formType==FormType.ACRO_FORM || state.session.formType==FormType.XFA_FOREGROUND) {
                 TextButton(onClick={state.commitEdit(); state.finishDrawing(); forms=true}) { Text("Check form") }
             }
@@ -472,38 +500,45 @@ private fun PdfToolbar(state: PdfViewerState, onThumbnails: () -> Unit, onSign: 
 
 @Composable
 private fun SearchBar(state: PdfViewerState) {
+    var replace by remember { mutableStateOf(false) }
+    if(replace) ReplaceRunsDialog(state) { replace=false }
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { focus.requestFocus() }
     Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = state::closeSearch) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Close search") }
-            OutlinedTextField(
-                value = state.searchQuery,
-                onValueChange = { state.searchQuery = it },
-                modifier = Modifier.weight(1f).focusRequester(focus),
-                placeholder = { Text("Find in document") },
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                keyboardActions = KeyboardActions(onSearch = { state.runSearch() }),
-                trailingIcon = {
-                    if (state.searchQuery.isNotEmpty()) {
-                        IconButton(onClick = { state.searchQuery = "" }) { Icon(Icons.Outlined.Close, "Clear") }
-                    }
-                },
-            )
-            val total = state.searchMatches.size
-            Text(
-                when {
-                    total == 0 && state.searching -> "Searching…"
-                    total == 0 -> ""
-                    else -> "${state.searchIndex + 1} of $total" + if (state.searching) "+" else ""
-                },
-                Modifier.padding(horizontal = 8.dp),
-                style = MaterialTheme.typography.labelLarge,
-            )
-            IconButton(onClick = { state.stepMatch(-1) }, enabled = total > 0) { Icon(Icons.Outlined.KeyboardArrowUp, "Previous match") }
-            IconButton(onClick = { state.stepMatch(1) }, enabled = total > 0) { Icon(Icons.Outlined.KeyboardArrowDown, "Next match") }
-            TextButton(onClick = state::runSearch) { Text("Find") }
+        Column {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                IconButton(onClick = state::closeSearch) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Close search") }
+                OutlinedTextField(
+                    value = state.searchQuery,
+                    onValueChange = { state.searchQuery = it },
+                    modifier = Modifier.weight(1f).focusRequester(focus),
+                    placeholder = { Text("Find in document") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    keyboardActions = KeyboardActions(onSearch = { state.runSearch() }),
+                    trailingIcon = {
+                        if (state.searchQuery.isNotEmpty()) {
+                            IconButton(onClick = { state.searchQuery = "" }) { Icon(Icons.Outlined.Close, "Clear") }
+                        }
+                    },
+                )
+                TextButton(onClick=state::runSearch){Text("Find")}
+            }
+            Row(Modifier.fillMaxWidth().padding(horizontal=8.dp),verticalAlignment=Alignment.CenterVertically) {
+                val total = state.searchMatches.size
+                Text(
+                    when {
+                        total == 0 && state.searching -> "Searching…"
+                        total == 0 -> ""
+                        else -> "${state.searchIndex + 1} of $total" + if (state.searching) "+" else ""
+                    },
+                    Modifier.weight(1f).padding(horizontal = 8.dp),
+                    style = MaterialTheme.typography.labelLarge,
+                )
+                IconButton(onClick = { state.stepMatch(-1) }, enabled = total > 0) { Icon(Icons.Outlined.KeyboardArrowUp, "Previous match") }
+                IconButton(onClick = { state.stepMatch(1) }, enabled = total > 0) { Icon(Icons.Outlined.KeyboardArrowDown, "Next match") }
+                TextButton(onClick = { replace=true }) { Text("Replace") }
+            }
         }
     }
 }
@@ -546,7 +581,7 @@ private const val STRIKE_COLOR = 0xFFE53935.toInt()
 @Composable
 private fun DrawBar(state: PdfViewerState, tool: DrawTool) {
     Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.secondaryContainer, shadowElevation = 4.dp) {
-        PenBar(tool.hint, state::finishDrawing)
+        PenBar(if (tool == DrawTool.INK && state.stylusOnly) "Draw with a stylus. Pressure adjusts stroke width." else tool.hint, state::finishDrawing,state)
     }
 }
 
@@ -620,6 +655,8 @@ private fun Notice(text: String, action: String? = null, onAction: () -> Unit = 
 
 @Composable
 private fun EditExistingText(state: PdfViewerState, run: dev.offlineoffice.pdf.PdfTextRun) {
+    var layout by remember(run){ mutableStateOf(false) }
+    if(layout){LayoutEditor(state,run){layout=false}; return}
     var text by remember(run) { mutableStateOf(run.text) }
     var method by remember(run) { androidx.compose.runtime.mutableIntStateOf(0) }
     var bold by remember(run) { mutableStateOf(run.weight >= 600) }
@@ -627,7 +664,8 @@ private fun EditExistingText(state: PdfViewerState, run: dev.offlineoffice.pdf.P
     var scanFace by remember(run) { mutableStateOf<Int?>(null) }
     var scanHeight by remember(run) { mutableStateOf(100) }
     var scanWidth by remember(run) { mutableStateOf(100) }
-    val fit=ScanFit(scanFace?.let{it+(if(bold) 1 else 0)+(if(italic) 2 else 0)},scanHeight,scanWidth)
+    var align by remember(run) { mutableStateOf(suggestedAnchor(run,state.reviewWords.map{it.first})) }
+    val fit=ScanFit(scanFace?.let{it+(if(bold) 1 else 0)+(if(italic) 2 else 0)},scanHeight,scanWidth,if(scanWidth==100) 0 else align)
     val styled = if (method == 0 && scanFace==null) run else run.copy(weight=if(bold) 700 else 400,italic=italic)
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -644,7 +682,7 @@ private fun EditExistingText(state: PdfViewerState, run: dev.offlineoffice.pdf.P
                 onValueChange = { text = it; error = null },
                 enabled = !busy,
                 singleLine = true,
-                isError = error != null,
+                isError = error != null || text.length > 2048,
                 modifier = Modifier.fillMaxWidth().focusRequester(focus),
                 textStyle = MaterialTheme.typography.bodyLarge.copy(
                     fontWeight = if (styled.weight >= 600) androidx.compose.ui.text.font.FontWeight.Bold else null,
@@ -657,6 +695,8 @@ private fun EditExistingText(state: PdfViewerState, run: dev.offlineoffice.pdf.P
                         else "Preserves the original placement. Keep the replacement close in length.")
                 },
             )
+            EditPreview(state,styled,text,method==1,busy,fit)
+            if (run.id>=0 && !state.session.prefersSaveAsNew && state.session.marks.value.isEmpty()) TextButton(enabled=!busy,onClick={layout=true}) { Text("Edit table or reflow lines") }
             if (run.id >= 0) {
                 Row {
                     TextButton(enabled=!busy,onClick={ method=1-method; error=null }) {
@@ -682,14 +722,21 @@ private fun EditExistingText(state: PdfViewerState, run: dev.offlineoffice.pdf.P
                 Text("Height $scanHeight% · Width $scanWidth% of original ink",style=MaterialTheme.typography.labelSmall)
                 androidx.compose.material3.Slider(scanHeight.toFloat(),{scanHeight=it.toInt()},valueRange=55f..100f,steps=8,enabled=!busy)
                 androidx.compose.material3.Slider(scanWidth.toFloat(),{scanWidth=it.toInt()},valueRange=55f..100f,steps=8,enabled=!busy)
+                if (scanWidth<100) {
+                    Text("Anchor in original cell",style=MaterialTheme.typography.labelSmall)
+                    Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+                        for ((anchor,label) in listOf(-1 to "Left",0 to "Center",1 to "Right")) {
+                            androidx.compose.material3.FilterChip(selected=align==anchor,onClick={align=anchor},label={Text(label)},enabled=!busy)
+                        }
+                    }
+                }
                 Text("Review the preview before applying. Non-Latin glyphs may use a fallback font.",style=MaterialTheme.typography.bodySmall)
             }
-            EditPreview(state,styled,text,method==1,busy,fit)
             }
         },
         confirmButton = {
             TextButton(
-                enabled = !busy && (text != run.text || method == 1 || fit!=ScanFit()) && (method == 0 || text.isNotBlank()),
+                enabled = !busy && text.length <= 2048 && (text != run.text || method == 1 || fit!=ScanFit()) && (method == 0 || text.isNotBlank()),
                 onClick = {
                     busy = true
                     scope.launch {
@@ -741,9 +788,23 @@ private fun ScanButton(state: PdfViewerState) {
         }
     }) { Text("OCR") }
     val selected = page ?: return
+    var rebuild by remember(selected) { mutableStateOf<Boolean?>(null) }
     var canRebuild by remember(selected) { mutableStateOf(false) }
     LaunchedEffect(selected) { canRebuild = session.scanSource(selected,false) }
     fun close() { page = null; summary = null }
+    var chooseArea by remember(selected) { mutableStateOf(false) }
+    fun start(area:dev.offlineoffice.pdf.PageRect?) {
+        state.reviewWords = emptyList()
+        state.reviewRevision = -1
+        state.scanArea = area
+        state.scannedPage = selected
+        state.scanRequest++
+        close()
+    }
+    if (chooseArea) {
+        ScanAreaDialog(state, selected, {chooseArea=false}, ::start)
+        return
+    }
     fun convert(all: Boolean) {
         state.scannedPage = -1
         stop = false
@@ -777,19 +838,31 @@ private fun ScanButton(state: PdfViewerState) {
             } finally { progress = null }
         }
     }
+    if (rebuild != null) {
+        val all = rebuild == true
+        AlertDialog(
+            onDismissRequest = { rebuild = null },
+            title = { Text(if(all) "Rebuild image-only pages?" else "Rebuild page ${selected+1}?") },
+            text = { Text("This redraws entire lines and can move text or damage table borders. For bills and forms, use Find words to edit a small area instead. Save a copy after rebuilding.") },
+            confirmButton = { TextButton({ rebuild = null; convert(all) }) { Text("Rebuild") } },
+            dismissButton = { TextButton({ rebuild = null }) { Text("Go back") } }
+        )
+        return
+    }
     AlertDialog(
         onDismissRequest = { if (progress == null) close() },
         title = { Text(if (summary != null) "OCR results" else "Recognize text on page ${selected+1}") },
-        text = { Column {
+        text = { Column(Modifier.verticalScroll(rememberScrollState())) {
             Text(progress ?: summary ?: "Find text without changing the page. Tap an amber word to edit only that area. Blue text is already editable.")
             if (progress == null && summary == null) {
-                androidx.compose.material3.Button(onClick = { state.scannedPage = selected; close() },
+                androidx.compose.material3.Button(onClick = { start(null) },
                     modifier = Modifier.padding(top = 12.dp)) { Text("Find words") }
+                TextButton({ chooseArea=true }) { Text("Choose an area") }
                 if (canRebuild || session.pageSizes.size > 1) {
                     Text("Optional full conversion recreates entire lines. Fonts and spacing can change. Avoid this for tables and receipts.",
                         modifier = Modifier.padding(top = 12.dp), style = MaterialTheme.typography.bodySmall)
-                    if (canRebuild) TextButton(onClick = { convert(false) }) { Text("Rebuild this page") }
-                    if (session.pageSizes.size > 1) TextButton(onClick = { convert(true) }) { Text("Rebuild image-only pages") }
+                    if (canRebuild) TextButton(onClick = { rebuild = false }) { Text("Rebuild this page") }
+                    if (session.pageSizes.size > 1) TextButton(onClick = { rebuild = true }) { Text("Rebuild image-only pages") }
                 }
             }
         } },
@@ -813,7 +886,7 @@ private fun ReviewRecognized(state:PdfViewerState){
         title={Text("Review page ${state.scannedPage+1}")},
         text={
             Column {
-                Text("Lower confidence first. Select a word to compare with the original and correct it.",style=MaterialTheme.typography.bodySmall)
+                Text("Pink outlines mark uncertain words. Lower confidence first. Select a word to compare with the original and correct it.",style=MaterialTheme.typography.bodySmall)
                 LazyColumn(Modifier.fillMaxWidth().weight(1f,fill=false)){
                     items(words.size){index->
                         val (run,score)=words[index]

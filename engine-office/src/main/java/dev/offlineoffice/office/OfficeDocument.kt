@@ -80,9 +80,10 @@ internal class OfficeDocument(private val context: Context, val file: File) {
     private val _wordCount = MutableStateFlow<String?>(null)
     val wordCount: StateFlow<String?> = _wordCount.asStateFlow()
 
-    /** Word only: the page mostly on screen (from 1) and the page count, reported by [PAGE_JS]. */
-    private val _page = MutableStateFlow<Pair<Int, Int>?>(null)
-    val page: StateFlow<Pair<Int, Int>?> = _page.asStateFlow()
+    /** Current page, sheet or slide (from 1) and the page count, reported by [PAGE_JS]. */
+    data class Position(val first:Int,val second:Int,val zoom:Int,val cell:String)
+    private val _page = MutableStateFlow<Position?>(null)
+    val page: StateFlow<Position?> = _page.asStateFlow()
 
     /** Match counts of find-all searches (0 when nothing matched). */
     private val _searchResults = MutableSharedFlow<Int>(extraBufferCapacity = 4)
@@ -133,7 +134,13 @@ internal class OfficeDocument(private val context: Context, val file: File) {
     private var readOnly = false
 
     /** Starts loading. Progress and failures are reported through [state]. */
-    suspend fun open(darkTheme: Boolean, readOnly: Boolean) {
+    private var restorePart=0
+    private var restoreZoom=0
+    private var restoreCell=""
+    suspend fun open(darkTheme: Boolean, readOnly: Boolean, part:Int=0, zoom:Int=0,cell:String="") {
+        restoreCell=cell.takeIf{it.matches(Regex("[A-Z]{1,3}[1-9][0-9]{0,6}"))}.orEmpty()
+        restorePart=part.coerceIn(0,100000)
+        restoreZoom=zoom.coerceIn(0,30)
         this.darkTheme = darkTheme
         this.readOnly = readOnly
         // The page's scripts need a recent WebView; an old one leaves a blank page, so say why.
@@ -273,7 +280,7 @@ internal class OfficeDocument(private val context: Context, val file: File) {
                 webView.evaluateJavascript(PICTURE_PICKER_JS, null)
                 webView.evaluateJavascript(VIEW_TAPS_JS, null)
                 webView.evaluateJavascript(TAP_SELECTIONS_JS, null)
-                webView.evaluateJavascript(PAGE_JS, null)
+                webView.evaluateJavascript(PAGE_JS.replace("RESTORE_CELL",restoreCell).replace("RESTORE_PART",restorePart.toString()).replace("RESTORE_ZOOM",restoreZoom.toString()), null)
                 webView.evaluateJavascript(BUTTON_TIPS_JS, null)
                 webView.evaluateJavascript(KEEP_CONNECTION_JS, null)
                 webView.evaluateJavascript(LONG_PRESS_SELECTS_JS, null)
@@ -331,9 +338,20 @@ internal class OfficeDocument(private val context: Context, val file: File) {
     private val longPressSelects = object : View.OnTouchListener {
         private var pressedAt: PointF? = null
         private var synthesizing = false
+        private var lens: android.widget.Magnifier? = null
+        private fun dismissLens() {
+            lens?.dismiss()
+            lens = null
+        }
         private val detector = GestureDetector(context, object : GestureDetector.SimpleOnGestureListener() {
             override fun onLongPress(e: MotionEvent) {
                 pressedAt = PointF(e.x, e.y)
+                if (editing && webView.isAttachedToWindow) {
+                    runCatching {
+                        lens = android.widget.Magnifier.Builder(webView).setInitialZoom(1.6f).build()
+                        lens?.show(e.x,e.y)
+                    }.onFailure { dismissLens() }
+                }
             }
         })
 
@@ -342,6 +360,15 @@ internal class OfficeDocument(private val context: Context, val file: File) {
             if (synthesizing) return false
             if (event.actionMasked == MotionEvent.ACTION_DOWN) pressedAt = null
             detector.onTouchEvent(event)
+            when(event.actionMasked) {
+                MotionEvent.ACTION_MOVE -> if(event.pointerCount==1 && lens!=null)
+                    runCatching { lens?.show(event.x,event.y) }.onFailure { dismissLens() }
+                MotionEvent.ACTION_UP -> dismissLens()
+                MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_POINTER_DOWN -> {
+                    dismissLens()
+                    pressedAt=null
+                }
+            }
             val at = pressedAt
             if (event.actionMasked == MotionEvent.ACTION_UP && at != null && !editing) {
                 pressedAt = null
@@ -463,8 +490,10 @@ internal class OfficeDocument(private val context: Context, val file: File) {
                 return false
             }
             PAGE -> {
-                val numbers = message.substringAfter(' ', "").trim().split(' ').mapNotNull { it.toIntOrNull() }
-                if (numbers.size == 2 && numbers[1] > 0) _page.value = numbers[0].coerceIn(1, numbers[1]) to numbers[1]
+                val numbers = message.substringAfter(' ', "").trim().split(' ')
+                val cell=numbers.getOrNull(3)?.takeIf{it.matches(Regex("[A-Z]{1,3}[1-9][0-9]{0,6}"))}.orEmpty()
+                val nav=numbers.take(3).mapNotNull{it.toIntOrNull()}
+                if (nav.size == 3 && nav[1] in 1..100000) _page.value = Position(nav[0].coerceIn(1,nav[1]),nav[1],nav[2].coerceIn(0,30),cell)
                 return false
             }
             PICK_PICTURE -> {
@@ -633,19 +662,66 @@ internal class OfficeDocument(private val context: Context, val file: File) {
                 const view = app.activeDocument && app.activeDocument.activeView;
                 return !!(view && view.hasTextSelection);
               };
-              let before = true;
+              let before = true, tools = null, generation = 0, timer;
+              function dismiss() {
+                clearTimeout(timer);
+                if (tools) tools.remove();
+                tools = null;
+              }
+              function showFormat(x, y) {
+                dismiss();
+                const bar = document.createElement('div');
+                tools = bar;
+                bar.setAttribute('role','toolbar');
+                bar.setAttribute('aria-label','Text formatting');
+                const dark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+                const ink = dark ? '#b0f1de' : '#005e4e';
+                bar.style.cssText = 'position:fixed;z-index:2147483600;display:flex;gap:2px;border:1px solid #69998d;border-radius:18px;box-shadow:0 5px 16px #0003;background:'+(dark?'#10241f':'#e1f7ef');
+                const format=[['B','Bold'],['I','Italic'],['U','Underline']];
+                if(innerWidth>=310)format.push(['S','Strikeout'],['Tx','ResetAttributes']);
+                format.push(['×','Close']);
+                for (const [label,command] of format) {
+                  const button = document.createElement('button');
+                  button.type='button';
+                  button.textContent=label;
+                  button.setAttribute('aria-label',command);
+                  button.style.cssText='width:46px;height:46px;border:0;border-radius:16px;background:transparent;font:18px sans-serif;color:'+ink;
+                  if(label==='B') button.style.fontWeight='bold';
+                  if(label==='I') button.style.fontStyle='italic';
+                  if(label==='U') button.style.textDecoration='underline';
+                  if(label==='S') button.style.textDecoration='line-through';
+                  button.addEventListener('pointerdown',ev=>{ev.preventDefault();ev.stopPropagation();});
+                  button.addEventListener('click',ev=>{
+                    ev.stopPropagation();
+                    if (command!=='Close' && selected() && app.map.isEditMode()) app.map.sendUnoCommand('.uno:'+command);
+                    dismiss();
+                  });
+                  bar.appendChild(button);
+                }
+                document.body.appendChild(bar);
+                bar.style.left=Math.max(6,Math.min(x-bar.offsetWidth/2,innerWidth-bar.offsetWidth-6))+'px';
+                bar.style.top=Math.max(6,Math.min(y>115?y-100:y+50,innerHeight-bar.offsetHeight-6))+'px';
+                timer=setTimeout(dismiss,5500);
+              }
+              window.addEventListener('resize',dismiss);
               document.addEventListener('pointerdown', function (e) {
+                if(tools && tools.contains(e.target)) return;
+                dismiss();
+                generation++;
                 before = !e.isPrimary || selected();
               }, true);
               document.addEventListener('pointerup', function (e) {
-                if (before || e.pointerType !== 'touch') return;
+                if (before || !['touch','pen'].includes(e.pointerType)) return;
+                const id=generation;
                 const t = e.target;
                 if (!t || !t.closest || !t.closest('#document-container')) return;
                 if (t.closest('button, [role=button], .jsdialog, input, textarea')) return;
                 setTimeout(function () {
                   const type = app.map.getDocType();
                   if (app.map.isEditMode() && (type === 'text' || type === 'presentation') && selected()) {
+                    if(id!==generation) return;
                     window.COOLMessageHandler.postMobileMessage('$TAP_SELECTION');
+                    if(!document.querySelector('.jsdialog[role=dialog]')) showFormat(e.clientX,e.clientY);
                   }
                 }, 500);
               }, true);
@@ -909,11 +985,57 @@ internal class OfficeDocument(private val context: Context, val file: File) {
             (function () {
               if (window.__libreonPage) return;
               window.__libreonPage = true;
+              let pending = RESTORE_PART;
+              const zoom = RESTORE_ZOOM;
+              let cell = pending > 0 ? 'RESTORE_CELL' : '';
+              let targetSheet = -1, retries = 4;
+              const cancel = () => { pending = 0; cell = ''; };
+              window.addEventListener('pointerdown', cancel, {once:true, capture:true});
+              window.addEventListener('keydown', cancel, {once:true, capture:true});
+              function report(part,count) {
+                let now = part+' '+count+' '+Math.round(app.map.getZoom());
+                const point = app.map._docLayer._docType==='spreadsheet' && app.calc?.cellAddress;
+                if (point && Number.isInteger(point.x) && Number.isInteger(point.y) &&
+                    point.x>=0 && point.x<16384 && point.y>=0 && point.y<1048576) {
+                  let column='', x=point.x+1;
+                  while(x>0){x--;column=String.fromCharCode(65+(x%26))+column;x=Math.floor(x/26);}
+                  now+=' '+column+(point.y+1);
+                }
+                if (last !== now) {
+                  last = now;
+                  window.COOLMessageHandler.postMobileMessage('$PAGE '+now);
+                }
+              }
               let last = '';
               setInterval(function () {
                 try {
                   const layer = app.map && app.map._docLayer;
-                  if (!layer || layer._docType !== 'text') return;
+                  if (!layer) return;
+                  const map = app.map;
+                  const writer = layer._docType === 'text';
+                  const count = writer ? app.file?.writer?.pageRectangleList?.length : map.getNumberOfParts();
+                  if (!count) return;
+                  if (pending > 0) {
+                    const index = Math.min(pending,count)-1;
+                    if (pending <= count) targetSheet=index;
+                    pending = 0;
+                    if (zoom > 0 && app.zoomControl) app.zoomControl.zoomTo(map._limitZoom(zoom),undefined,false);
+                    if (writer) map.goToPage(index);
+                    else if (index !== map.getCurrentPartNumber()) map.setPart(index);
+                    return;
+                  }
+                  if (!writer) {
+                    const part = map.getCurrentPartNumber();
+                    if (layer._docType==='spreadsheet' && cell && targetSheet>=0 && retries-- > 0){
+                      if (part!==targetSheet) return;
+                      const dest=cell;
+                      cell='';
+                      map.sendUnoCommand('.uno:GoToCell',{ToPoint:{type:'string',value:dest}});
+                      return;
+                    }
+                    if (Number.isInteger(part) && part>=0) report(part+1,count);
+                    return;
+                  }
                   const pages = app.file && app.file.writer && app.file.writer.pageRectangleList;
                   const viewed = app.activeDocument && app.activeDocument.activeLayout && app.activeDocument.activeLayout.viewedRectangle;
                   if (!pages || !pages.length || !viewed) return;
@@ -925,11 +1047,7 @@ internal class OfficeDocument(private val context: Context, val file: File) {
                     const seen = Math.min(bottom, p[1] + p[3]) - Math.max(top, p[1]);
                     if (seen > bestSeen) { bestSeen = seen; best = i; }
                   }
-                  const now = (best + 1) + ' ' + pages.length;
-                  if (now !== last) {
-                    last = now;
-                    window.COOLMessageHandler.postMobileMessage('$PAGE ' + now);
-                  }
+                  report(best+1,pages.length);
                 } catch (e) {}
               }, 400);
             })();
