@@ -2,6 +2,7 @@
 package dev.offlineoffice.app.data
 
 import android.content.Context
+import dev.offlineoffice.office.CompactStorage
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -11,6 +12,7 @@ import kotlinx.coroutines.flow.update
 class Settings(context: Context) {
     enum class ThemeMode(val label: String) { LIGHT("Light"), DARK("Dark"), AMOLED("AMOLED"), SYSTEM("Auto") }
 
+    private val codeCacheDir = context.codeCacheDir
     private val prefs = context.getSharedPreferences("settings", Context.MODE_PRIVATE)
 
     private val _privateMode=MutableStateFlow(prefs.getBoolean("privateMode",false))
@@ -72,6 +74,20 @@ class Settings(context: Context) {
     fun setAutoSave(value: Boolean) {
         _autoSave.value = value
         prefs.edit().putBoolean("autoSave", value).apply()
+    }
+
+    private val _keepEngineUnpacked = MutableStateFlow(prefs.getBoolean("keepEngineUnpacked", false)).also {
+        CompactStorage.keepUnpacked = it.value
+    }
+    val keepEngineUnpacked: StateFlow<Boolean> = _keepEngineUnpacked.asStateFlow()
+
+    fun setKeepEngineUnpacked(value: Boolean) {
+        _keepEngineUnpacked.value = value
+        prefs.edit().putBoolean("keepEngineUnpacked", value).apply()
+        CompactStorage.keepUnpacked = value
+        Thread {
+            runCatching { CompactStorage.setKeepUnpacked(codeCacheDir, value) }
+        }.start()
     }
 
     /** Per-tab exceptions when dark document pages are enabled. */

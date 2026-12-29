@@ -47,7 +47,7 @@ bool g_initialized = false;
 
 // Pages kept loaded per document. The form-fill environment wants a page to stay
 // loaded while the user interacts with it, and reloading big pages is slow.
-constexpr size_t kPageCacheSize = 4;
+constexpr size_t kPageCacheSize = 8;
 
 struct Document;
 

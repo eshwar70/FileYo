@@ -6,6 +6,29 @@ import java.io.RandomAccessFile
 
 /** Serialize upgrade cleanup against extraction in the separate Office process. */
 object CompactStorage {
+    private const val KEEP_MARKER = "fileyo-office.keep"
+
+    /** In-memory flag for callers that check before touching disk. */
+    @Volatile
+    var keepUnpacked: Boolean = false
+
+    fun isKeepUnpacked(root: File): Boolean = keepUnpacked || File(root, KEEP_MARKER).isFile
+
+    /** Persists the keep-unpacked flag across processes and discards cached code when turned off. */
+    fun setKeepUnpacked(root: File, enabled: Boolean) {
+        keepUnpacked = enabled
+        if (!root.isDirectory) root.mkdirs()
+        locked(root) {
+            val marker = File(root, KEEP_MARKER)
+            if (enabled) {
+                if (!marker.exists()) marker.createNewFile()
+            } else {
+                if (marker.exists()) marker.delete()
+                discard(root)
+            }
+        }
+    }
+
     internal fun <T> locked(root: File, work: () -> T): T {
         return RandomAccessFile(File(root,"fileyo-office.lock"), "rw").use { f ->
             f.channel.lock().use { work() }
@@ -22,6 +45,10 @@ object CompactStorage {
     }
 
     fun cleanOrphans(root: File) {
-        if (File(root,"fileyo-office").isDirectory) locked(root) { discard(root) }
+        if (File(root,"fileyo-office").isDirectory && !isKeepUnpacked(root)) {
+            locked(root) {
+                if (!isKeepUnpacked(root)) discard(root)
+            }
+        }
     }
 }

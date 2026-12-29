@@ -75,13 +75,40 @@ private fun cellText(text: String): String {
         .replace("&", "&amp;").replace("<","&lt;").replace(">","&gt;")
 }
 
+private val forbiddenSheetChars = Regex("""[\\/?*\[\]:]""")
+private fun sanitizeSheetName(raw: String, fallback: String, used: MutableSet<String>): String {
+    val cleaned = raw.replace(forbiddenSheetChars, " ").trim().trim('\'').trim()
+    val base = (if (cleaned.isEmpty()) fallback else cleaned).take(31).trimEnd()
+    var candidate = base
+    var suffix = 2
+    while (!used.add(candidate.lowercase())) {
+        val tag = " $suffix"
+        candidate = base.take((31 - tag.length).coerceAtLeast(1)).trimEnd() + tag
+        suffix++
+    }
+    return candidate
+}
+
+private fun xmlAttr(text: String): String =
+    text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;")
+
 /** All fields are literal strings. Preserve leading zeros and never execute imported formulas. */
-internal suspend fun exportWorkbook(file: File, sheets: Int, readSheet: suspend (Int) -> List<List<String>>) {
+internal suspend fun exportWorkbook(
+    file: File,
+    sheets: Int,
+    sheetNames: List<String>? = null,
+    readSheet: suspend (Int) -> List<List<String>>,
+) {
     require(sheets in 1..500) { "Select 1 to 500 pages per workbook." }
     var anyText = false
     val main = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
     val pkg = "http://schemas.openxmlformats.org/package/2006"
     val rel = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+    val usedNames = mutableSetOf<String>()
+    val resolvedNames = (1..sheets).map { id ->
+        val raw = sheetNames?.getOrNull(id - 1).orEmpty()
+        sanitizeSheetName(raw, "Page $id", usedNames)
+    }
     ZipOutputStream(file.outputStream().buffered()).use { zip ->
         fun xml(path: String, content: String) {
             zip.putNextEntry(ZipEntry(path))
@@ -94,7 +121,7 @@ internal suspend fun exportWorkbook(file: File, sheets: Int, readSheet: suspend 
             ids.joinToString("") { """<Override PartName="/xl/worksheets/sheet$it.xml" ContentType="$mime.worksheet+xml"/>""" } + "</Types>")
         xml("_rels/.rels","""<Relationships xmlns="$pkg/relationships"><Relationship Id="rId1" Type="$rel/officeDocument" Target="xl/workbook.xml"/></Relationships>""")
         xml("xl/workbook.xml","""<workbook xmlns="$main" xmlns:r="$rel"><sheets>""" +
-            ids.joinToString("") { """<sheet name="Page $it" sheetId="$it" r:id="rId$it"/>""" } + "</sheets></workbook>")
+            ids.joinToString("") { """<sheet name="${xmlAttr(resolvedNames[it - 1])}" sheetId="$it" r:id="rId$it"/>""" } + "</sheets></workbook>")
         xml("xl/_rels/workbook.xml.rels","""<Relationships xmlns="$pkg/relationships">""" +
             ids.joinToString("") { """<Relationship Id="rId$it" Type="$rel/worksheet" Target="worksheets/sheet$it.xml"/>""" } + "</Relationships>")
         for (id in ids) {

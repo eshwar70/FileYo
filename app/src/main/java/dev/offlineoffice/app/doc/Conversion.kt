@@ -271,10 +271,18 @@ internal suspend fun Conversion.convert(context: Context, tabs: TabManager, sour
                         exportWorkbook(target,session.pageSizes.size){ extract(it) }
                     } else if(this@convert == Conversion.PDF_CSV) {
                         var count=0
-                        target.bufferedWriter().use { writer->
+                        target.bufferedWriter(Charsets.UTF_8).use { writer->
                             for(i in session.pageSizes.indices){
                                 for(row in extract(i)){
                                     if(row.all { it.isBlank() })continue
+                                    if(count==0){
+                                        writer.write("\uFEFFpage")
+                                        if(row.isNotEmpty()){
+                                            writer.write(",")
+                                            writer.write(row.indices.joinToString(","){ "col${it+1}" })
+                                        }
+                                        writer.write("\r\n")
+                                    }
                                     writer.write((i+1).toString()+","+row.joinToString(","){csvCell(it)}+"\r\n")
                                     count++
                                 }

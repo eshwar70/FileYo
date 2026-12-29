@@ -268,6 +268,62 @@ class PdfSession(override val tabId: String) : DocumentSession, SaveAdvice, Docu
     /** Adds a freehand drawing of [strokes] ([x, y, ...] display points each) to page [index]. */
     suspend fun addInk(index: Int, strokes: List<FloatArray>, argb: Int, width: Float) = edit { it.addInk(index, strokes, argb, width) }
 
+    /**
+     * Adds freehand drawing bands (each pair is `(width, strokes)`) to page [index] as a single
+     * undo step. If any band fails after an earlier band was added, rolls back to the snapshot
+     * taken before the gesture so partial bands are not left committed.
+     */
+    suspend fun addInkBands(index: Int, bands: List<Pair<Float, List<FloatArray>>>, argb: Int): Boolean {
+        if (bands.isEmpty()) return true
+        if (bands.size == 1) {
+            val (width, strokes) = bands[0]
+            return addInk(index, strokes, argb, width)
+        }
+        var dirtyAfterPartial = false
+        val ok = withContext(thread) {
+            val doc = document ?: return@withContext false
+            val step = keepUndoCopy(doc, null)
+            var addedAny = false
+            var allOk = true
+            for ((width, strokes) in bands) {
+                val added = try {
+                    doc.addInk(index, strokes, argb, width)
+                } catch (e: Exception) {
+                    if (step != null && addedAny) {
+                        restoreFromUndoStep(step)
+                    } else {
+                        step?.file?.delete()
+                    }
+                    throw e
+                }
+                if (added) {
+                    addedAny = true
+                } else {
+                    allOk = false
+                    break
+                }
+            }
+            if (allOk) {
+                if (step != null) pushUndo(step)
+                true
+            } else {
+                if (step != null && addedAny) {
+                    val restored = restoreFromUndoStep(step)
+                    if (!restored) dirtyAfterPartial = true
+                } else {
+                    step?.file?.delete()
+                    if (addedAny) dirtyAfterPartial = true
+                }
+                false
+            }
+        }
+        if (ok || dirtyAfterPartial) {
+            documentChanged()
+            _dirty.value = true
+        }
+        return ok
+    }
+
     suspend fun addShape(index: Int, rect: PageRect, ellipse: Boolean, argb: Int, width: Float) =
         edit { it.addShape(index, rect, ellipse, argb, width) }
 
@@ -481,6 +537,22 @@ class PdfSession(override val tabId: String) : DocumentSession, SaveAdvice, Docu
         _canUndo.value = true
     }
 
+    private fun restoreFromUndoStep(step: UndoStep): Boolean = try {
+        val restored = ParcelFileDescriptor.open(step.file, ParcelFileDescriptor.MODE_READ_ONLY).use { PdfDocument.open(it, password) }
+        document?.close()
+        document = restored
+        pageSizes = (0 until restored.pageCount).map(restored::pageSize)
+        formType = restored.formType
+        // The document is no longer the loaded bytes plus edits, so the next save is full.
+        contentEdited = true
+        true
+    } catch (e: Exception) {
+        Log.w(TAG, "undo failed", e)
+        false
+    } finally {
+        step.file.delete() // PDFium keeps its own descriptor.
+    }
+
     /**
      * Takes back the last edit (filled field, placed text, mark or signature, annotation or page
      * change) by reopening the copy kept before it. A placed mark comes back still editable.
@@ -489,21 +561,7 @@ class PdfSession(override val tabId: String) : DocumentSession, SaveAdvice, Docu
         val step = withContext(thread) {
             val step = synchronized(undoSteps) { undoSteps.removeLastOrNull().also { _canUndo.value = undoSteps.isNotEmpty() } }
                 ?: return@withContext null
-            try {
-                val restored = ParcelFileDescriptor.open(step.file, ParcelFileDescriptor.MODE_READ_ONLY).use { PdfDocument.open(it, password) }
-                document?.close()
-                document = restored
-                pageSizes = (0 until restored.pageCount).map(restored::pageSize)
-                formType = restored.formType
-                // The document is no longer the loaded bytes plus edits, so the next save is full.
-                contentEdited = true
-                step
-            } catch (e: Exception) {
-                Log.w(TAG, "undo failed", e)
-                null
-            } finally {
-                step.file.delete() // PDFium keeps its own descriptor.
-            }
+            if (restoreFromUndoStep(step)) step else null
         } ?: return null
         documentChanged()
         currentPage = currentPage.coerceIn(0, (pageSizes.size - 1).coerceAtLeast(0))

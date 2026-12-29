@@ -598,12 +598,11 @@ class PdfViewerState(
         if (strokes.isEmpty()) return
         val color = inkColor
         val width = inkWidth
+        val bands = strokes.groupBy({ it.second }, { it.first })
+            .map { (factor, points) -> (width * factor) to points }
         scope.launch {
-            for ((factor, points) in strokes.groupBy({it.second},{it.first})) {
-                if (!session.addInk(draft.page, points, color, width * factor)) {
-                    onMessage("Could not add every stroke. Check the drawing before saving.")
-                    break
-                }
+            if (!session.addInkBands(draft.page, bands, color)) {
+                onMessage("Could not add every stroke. Check the drawing before saving.")
             }
         }
     }

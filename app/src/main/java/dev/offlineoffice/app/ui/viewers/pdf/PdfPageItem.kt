@@ -190,6 +190,16 @@ fun PdfPageItem(state: PdfViewerState, index: Int) {
     val selection = state.selection?.takeIf { it.page == index }
     val selectedHighlight = state.selectedHighlight?.takeIf { it.page == index }
     val ink = state.ink?.takeIf { it.page == index }
+    val cachedInkPaths = remember(ink, ink?.strokes?.size, scale) {
+        ink?.strokes?.map { (points, factor) ->
+            Path().apply {
+                for (i in points.indices step 2) {
+                    if (i == 0) moveTo(points[0] * scale, points[1] * scale)
+                    else lineTo(points[i] * scale, points[i + 1] * scale)
+                }
+            } to factor
+        }.orEmpty()
+    }
     val shape = state.shape?.takeIf { it.page == index }
     val selectionColor = MaterialTheme.colorScheme.primary
 
@@ -291,16 +301,27 @@ fun PdfPageItem(state: PdfViewerState, index: Int) {
                 val inkColor = Color(state.inkColor)
                 val inkStroke = Stroke(state.inkWidth * scale, cap = StrokeCap.Round, join = StrokeJoin.Round)
                 ink?.let { draft ->
-                    fun stroke(points:FloatArray,count:Int,factor:Float) {
-                        val path = Path()
-                        for (i in 0 until count step 2) {
-                            if (i == 0) path.moveTo(points[0] * scale, points[1] * scale) else path.lineTo(points[i] * scale, points[i + 1] * scale)
-                        }
-                        drawPath(path, inkColor, style = if (factor == 1f) inkStroke else
-                            Stroke(state.inkWidth * scale * factor, cap = StrokeCap.Round, join = StrokeJoin.Round))
+                    cachedInkPaths.forEach { (path, factor) ->
+                        drawPath(
+                            path,
+                            inkColor,
+                            style = if (factor == 1f) inkStroke else
+                                Stroke(state.inkWidth * scale * factor, cap = StrokeCap.Round, join = StrokeJoin.Round),
+                        )
                     }
-                    draft.strokes.forEach { (points,width) -> stroke(points,points.size,width) }
-                    draft.current?.let { stroke(it.data,draft.length,it.width) }
+                    draft.current?.let { active ->
+                        val path = Path()
+                        for (i in 0 until draft.length step 2) {
+                            if (i == 0) path.moveTo(active.data[0] * scale, active.data[1] * scale)
+                            else path.lineTo(active.data[i] * scale, active.data[i + 1] * scale)
+                        }
+                        drawPath(
+                            path,
+                            inkColor,
+                            style = if (active.width == 1f) inkStroke else
+                                Stroke(state.inkWidth * scale * active.width, cap = StrokeCap.Round, join = StrokeJoin.Round),
+                        )
+                    }
                 }
                 shape?.rect?.let { r ->
                     val topLeft = Offset(r.left * scale, r.top * scale)

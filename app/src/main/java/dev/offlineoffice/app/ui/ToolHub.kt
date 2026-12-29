@@ -28,6 +28,7 @@ internal fun ToolHub(close:()->Unit, hideUnused:Boolean) {
         "sync"->FolderCopies(back)
         "pdf"->PdfWorkbench(back)
         "unlock"->RemoveLockPane(back)
+        "lock"->LockFilePane(back)
         "visual"->VisualCompare(back)
         "compare","search"->ReviewPane(page,back)
         "storage"->StoragePane(back)
@@ -45,6 +46,7 @@ internal fun ToolHub(close:()->Unit, hideUnused:Boolean) {
                 tile("Compare pages","Compare two PDFs or images side by side"){page="visual"}
                 tile("PDF organizer","Merge, split, stamp and create handouts"){page="pdf"}
                 tile("Remove file lock","Remove PDF password/restrictions or Word, Excel & PowerPoint editing locks"){page="unlock"}
+                tile("Lock file (protect)","Add read-only editing protection to Word, Excel & PowerPoint files"){page="lock"}
                 if(hideUnused && !expand) TextButton({expand=true}){Text("Show more tools")}
                 else {
                     tile("Search documents","Search text and find duplicates in selected local files"){page="search"}

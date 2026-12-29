@@ -268,17 +268,38 @@ fun AppRoot(
     }
 
     val activity=LocalView.current.context as? dev.offlineoffice.app.MainActivity
-    val shortcuts by androidx.compose.runtime.rememberUpdatedState<(Int)->Boolean>({code->
-        when(code){
+    val shortcuts by androidx.compose.runtime.rememberUpdatedState<(Int, Boolean)->Boolean>({code, shift ->
+        if (shift) {
+            when (code) {
+                android.view.KeyEvent.KEYCODE_TAB -> {
+                    if (tabList.isNotEmpty()) {
+                        val currentIndex = tabList.indexOfFirst { it.id == active?.id }
+                        val prevIndex = if (currentIndex <= 0) tabList.lastIndex else currentIndex - 1
+                        select(tabList[prevIndex].id)
+                        true
+                    } else false
+                }
+                else -> false
+            }
+        } else when(code){
             android.view.KeyEvent.KEYCODE_COMMA->{showSettings=true;true}
             android.view.KeyEvent.KEYCODE_O->{onOpen();true}
             android.view.KeyEvent.KEYCODE_N->{showNewFile=true;true}
             android.view.KeyEvent.KEYCODE_S->{active?.takeIf{it.dirty}?.let(::save);active!=null}
+            android.view.KeyEvent.KEYCODE_W->{active?.let(::requestClose);active!=null}
+            android.view.KeyEvent.KEYCODE_TAB->{
+                if (tabList.isNotEmpty()) {
+                    val currentIndex = tabList.indexOfFirst { it.id == active?.id }
+                    val nextIndex = if (currentIndex < 0) 0 else (currentIndex + 1) % tabList.size
+                    select(tabList[nextIndex].id)
+                    true
+                } else false
+            }
             else->false
         }
     })
     DisposableEffect(activity){
-        activity?.runShortcut={code->shortcuts(code)}
+        activity?.runShortcut={code, shift -> shortcuts(code, shift)}
         onDispose { activity?.runShortcut=null }
     }
     var searchExpanded by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }

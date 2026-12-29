@@ -1,5 +1,11 @@
 # FileYo changes
 
+## 3.2.6 · Build 36
+
+Added **Lock file (protect)** under **Tools → Lock file (protect)** to apply read-only editing protection to unencrypted Word, Excel, and PowerPoint OOXML files with an optional SHA-512 password hash. Always saves a new `<name> (locked).<ext>` copy, leaving the original untouched.
+
+Improved exports: `exportWorkbook` now supports optional sanitized/deduplicated `sheetNames`, `PDF_CSV` writes a UTF-8 BOM and `page` header row for Excel compatibility, and `outlineDeck` wraps lines on word boundaries. Added GitHub Actions CI (`.github/workflows/ci.yml`) and guarded `folio.output` in `NativePdfTest.kt`.
+
 ## 3.2.5 · Build 35
 
 Added **Remove file lock** under **Tools → Remove file lock** and in the active **PDF viewer `⋮` menu**. Save a new unlocked copy (original file untouched) to remove PDF password/permission security (`FPDF_REMOVE_SECURITY`) or strip editing, workbook, sheet, and modify-verifier locks from unencrypted Word, Excel, and PowerPoint OOXML files.

@@ -43,7 +43,10 @@ internal fun SavingPreferences(settings: Settings) {
     val seconds by settings.recoverySeconds.collectAsState()
     val timed by settings.timedText.collectAsState()
     var show by rememberSaveable { mutableStateOf(false) }
-    val prefs=LocalContext.current.getSharedPreferences("settings",0)
+    var confirmClear by rememberSaveable { mutableStateOf(false) }
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val prefs = context.getSharedPreferences("settings", 0)
     var copies by remember{mutableIntStateOf(prefs.getInt("keepVersions",5))}
     PreferenceSwitch("Version history", "Keep previous versions before in-place saves, up to 100 MiB total. Turning off keeps existing versions.", history, settings::setVersionHistory)
     if(history){
@@ -54,7 +57,10 @@ internal fun SavingPreferences(settings: Settings) {
     }
     val privateMode by settings.privateMode.collectAsState()
     PreferenceSwitch("Private session","Hide task previews and skip history, versions and recent copies for newly opened files. Open tabs and recovery drafts remain until you close them. Existing history stays.",privateMode,settings::setPrivateMode)
-    TextButton(onClick = { show = true }, modifier = Modifier.padding(horizontal = 8.dp)) { Text("Saved versions") }
+    Row(Modifier.padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        TextButton(onClick = { show = true }) { Text("Saved versions") }
+        TextButton(onClick = { confirmClear = true }) { Text("Clear saved versions") }
+    }
     PreferenceSwitch("Timed text auto-save", "Write active text, Markdown and CSV edits to eligible originals at the recovery interval. Independent of auto-save on close.", timed, settings::setTimedText)
     ListItem(
         headlineContent = { Text("Recovery interval") },
@@ -70,6 +76,28 @@ internal fun SavingPreferences(settings: Settings) {
         },
     )
     if (show) VersionDialog { show = false }
+    if (confirmClear) AlertDialog(
+        onDismissRequest = { confirmClear = false },
+        title = { Text("Clear saved versions?") },
+        text = { Text("All previous versions will be permanently deleted. Original files and recovery drafts are kept.") },
+        confirmButton = {
+            TextButton(onClick = {
+                confirmClear = false
+                scope.launch {
+                    val dir = File(context.noBackupFilesDir, "versions")
+                    val cleared = withContext(Dispatchers.IO) {
+                        !dir.exists() || dir.deleteRecursively()
+                    }
+                    Toast.makeText(
+                        context,
+                        if (cleared) "Saved versions cleared" else "Could not clear saved versions",
+                        Toast.LENGTH_SHORT,
+                    ).show()
+                }
+            }) { Text("Clear") }
+        },
+        dismissButton = { TextButton(onClick = { confirmClear = false }) { Text("Cancel") } },
+    )
 }
 
 @Composable

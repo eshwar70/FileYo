@@ -69,10 +69,10 @@ class MainActivity : ComponentActivity() {
 
     private val app get() = application as OfficeApp
 
-    internal var runShortcut:((Int)->Boolean)?=null
+    internal var runShortcut:((Int, Boolean)->Boolean)?=null
     override fun onKeyShortcut(keyCode:Int,event:android.view.KeyEvent):Boolean{
-        if(event.isCtrlPressed && !event.isShiftPressed && !event.isAltPressed && event.repeatCount==0 &&
-            runShortcut?.invoke(keyCode)==true)return true
+        if(event.isCtrlPressed && !event.isAltPressed && event.repeatCount==0 &&
+            runShortcut?.invoke(keyCode, event.isShiftPressed)==true)return true
         return super.onKeyShortcut(keyCode,event)
     }
 

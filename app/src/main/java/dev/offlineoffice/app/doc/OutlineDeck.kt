@@ -21,9 +21,27 @@ internal fun outlineDeck(template:InputStream,text:String,target:File,markdown:B
         val chars=line.trimStart('#',' ').codePoints().toArray()
         var i=0
         while(i<chars.size){
-            val n=minOf(if(lines.isEmpty())30 else 48,chars.size-i)
-            lines.add(String(chars,i,n));i+=n
-            if(lines.size==8)flush()
+            val maxLen=if(lines.isEmpty())30 else 48
+            val remaining=chars.size-i
+            val n=if(remaining<=maxLen || Character.isWhitespace(chars[i+maxLen])){
+                minOf(maxLen,remaining)
+            }else{
+                var split=-1
+                for(k in maxLen downTo 1){
+                    if(Character.isWhitespace(chars[i+k-1])){
+                        split=k
+                        break
+                    }
+                }
+                if(split>0)split else maxLen
+            }
+            val chunk=String(chars,i,n).trimEnd()
+            if(chunk.isNotEmpty()){
+                lines.add(chunk)
+                if(lines.size==8)flush()
+            }
+            i+=n
+            while(i<chars.size && Character.isWhitespace(chars[i]))i++
         }
     }
     flush()

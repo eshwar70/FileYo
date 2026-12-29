@@ -66,6 +66,7 @@ fun SettingsScreen(settings: Settings, onLicenses: () -> Unit, onDismiss: () -> 
     val darkPages by settings.darkPages.collectAsState()
     val autoSave by settings.autoSave.collectAsState()
     val hideUnused by settings.hideUnused.collectAsState()
+    val keepEngineUnpacked by settings.keepEngineUnpacked.collectAsState()
     val tabBar by settings.tabBar.collectAsState()
     val context = LocalContext.current
     val version = remember {
@@ -128,6 +129,12 @@ fun SettingsScreen(settings: Settings, onLicenses: () -> Unit, onDismiss: () -> 
                     trailingContent = { Switch(checked = autoSave, onCheckedChange = null) },
                 )
                 SavingPreferences(settings)
+                PreferenceSwitch(
+                    "Keep Office engine unpacked",
+                    "Faster Word, Excel & PowerPoint opens (uses ~162 MB extra storage).",
+                    keepEngineUnpacked,
+                    settings::setKeepEngineUnpacked,
+                )
                 HorizontalDivider(Modifier.padding(vertical = 8.dp))
                 SectionTitle("Tabs")
                 ListItem(
@@ -142,7 +149,7 @@ fun SettingsScreen(settings: Settings, onLicenses: () -> Unit, onDismiss: () -> 
                 FontSettings()
                 HorizontalDivider(Modifier.padding(vertical = 8.dp))
                 SectionTitle("Tips")
-                ListItem(headlineContent={Text("Keyboard shortcuts")},supportingContent={Text("Ctrl + O to open · Ctrl + N to create · Ctrl + S to save · Ctrl + , for settings")})
+                ListItem(headlineContent={Text("Keyboard shortcuts")},supportingContent={Text("Ctrl + O to open · Ctrl + N to create · Ctrl + S to save · Ctrl + W to close tab · Ctrl + Tab to switch tabs · Ctrl + , for settings")})
                 ListItem(
                     modifier = Modifier.selectable(selected = false, role = Role.Button) {
                         settings.resetTips()

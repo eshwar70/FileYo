@@ -50,7 +50,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.*
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.stateDescription
@@ -568,16 +570,25 @@ fun HomeScreen(
                         androidx.compose.animation.AnimatedVisibility(visibility,modifier=Modifier.zIndex(if(index>=0 && drag.source==index)2f else 0f),enter=enterRow,exit=exitRow){
                         if(selected.isNotEmpty()){
                             FileRow(file.kind,file.displayName,status(file).ifBlank{"Tap to select"},{toggle(file)},terms){SelectionCircle(file.uri in selected)}
-                        }else RecentMotion(modeMotion,index.coerceAtLeast(0),history.size,{share(file)},{onDelete(file.uri,file.displayName,file.size)},{to->
-                            if(index>=0 && to in history.indices){
-                                val all=ranked.map{it.uri}.toMutableList()
-                                val target=all.indexOf(history[to].uri)
-                                all.remove(file.uri);all.add(target,file.uri)
-                                if(display.size==history.size && display.getOrNull(index)?.uri==file.uri)
-                                    display.add(to,display.removeAt(index))
-                                persistOrder(all)
+                        }else {
+                            fun moveRecent(to: Int) {
+                                if(index>=0 && to in history.indices){
+                                    val all=ranked.map{it.uri}.toMutableList()
+                                    val target=all.indexOf(history[to].uri)
+                                    all.remove(file.uri);all.add(target,file.uri)
+                                    if(display.size==history.size && display.getOrNull(index)?.uri==file.uri)
+                                        display.add(to,display.removeAt(index))
+                                    persistOrder(all)
+                                }
                             }
-                        },drag){
+                            val moveActions = if (history.size > 1 && index >= 0) buildList {
+                                if (index > 0) add(CustomAccessibilityAction("Move up") { moveRecent(index - 1); true })
+                                if (index < history.lastIndex) add(CustomAccessibilityAction("Move down") { moveRecent(index + 1); true })
+                            } else emptyList()
+                            val rowModifier = if (moveActions.isNotEmpty()) {
+                                modeMotion.semantics { customActions = moveActions }
+                            } else modeMotion
+                            RecentMotion(rowModifier,index.coerceAtLeast(0),history.size,{share(file)},{onDelete(file.uri,file.displayName,file.size)},::moveRecent,drag){
 
                         val size = file.size?.let { Formatter.formatShortFileSize(context, it) + " · " }.orEmpty()
                         val detail=listOf(status(file),tags[file.uri].orEmpty(),size+recentDay(file.lastOpenedAt,now),folderLabel(Uri.parse(file.uri))).filter{it.isNotBlank()}.joinToString(" · ")
@@ -622,6 +633,7 @@ fun HomeScreen(
                                 }
                             }
                         }
+                    }
                     }
                 }
                 }}

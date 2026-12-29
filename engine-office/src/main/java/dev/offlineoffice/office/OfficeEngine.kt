@@ -55,12 +55,14 @@ internal object OfficeEngine {
             if (!BuildConfig.PACKED_OFFICE) loadEditor()
             else CompactStorage.locked(app.codeCacheDir) {
                 // The loader holds the mapping until process exit. Unlink only
-                // after both dlopen calls, so no expanded engine remains at rest.
+                // after both dlopen calls unless the user opted to keep the engine unpacked.
                 try {
                     PackedOffice.prepare(app)
                     loadEditor()
                 } finally {
-                    CompactStorage.discard(app.codeCacheDir)
+                    if (!CompactStorage.isKeepUnpacked(app.codeCacheDir)) {
+                        CompactStorage.discard(app.codeCacheDir)
+                    }
                 }
             }
         }
