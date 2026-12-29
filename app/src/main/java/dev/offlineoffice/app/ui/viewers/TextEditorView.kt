@@ -205,38 +205,52 @@ fun TextEditorView(session: TextSession) {
     }
 
     fun replaceCurrent() {
+        val query = find.query
+        val matchCase = find.matchCase
+        val replacement = find.replacement
         val start = find.matches.getOrNull(find.current) ?: return
-        val end = start + find.query.length
+        val end = start + query.length
         val text = session.state.text
-        if (end > text.length || !text.substring(start, end).equals(find.query, ignoreCase = !find.matchCase)) return
-        session.replaceRange(start, end, find.replacement)
-        // Recompute now so "Replace" can be pressed repeatedly, then move to the next match.
-        val found = findAll(session.state.text.toString(), find.query, !find.matchCase)
-        find.matches = found
-        val next = found.binarySearch(start + find.replacement.length).let { if (it >= 0) it else -it - 1 }
-        find.current = if (found.isEmpty()) -1 else if (next >= found.size) 0 else next
-        if (find.current >= 0) {
-            val s = found[find.current]
-            scope.launch { controller.reveal(session, s, s + find.query.length) }
+        if (end > text.length || !text.substring(start, end).equals(query, ignoreCase = !matchCase)) return
+        session.replaceRange(start, end, replacement)
+        // Recompute off the main thread so "Replace" can be pressed repeatedly without stalling.
+        val snapshot = session.state.text.toString()
+        scope.launch {
+            val found = withContext(Dispatchers.Default) { findAll(snapshot, query, !matchCase) }
+            find.matches = found
+            val next = found.binarySearch(start + replacement.length).let { if (it >= 0) it else -it - 1 }
+            find.current = if (found.isEmpty()) -1 else if (next >= found.size) 0 else next
+            if (find.current >= 0) {
+                val s = found[find.current]
+                controller.reveal(session, s, s + query.length)
+            }
         }
     }
 
     fun replaceAll() {
         val query = find.query
         if (query.isEmpty()) return
+        val matchCase = find.matchCase
+        val replacement = find.replacement
         val text = session.state.text.toString()
-        val found = findAll(text, query, !find.matchCase)
-        if (found.isEmpty()) return
-        val sb = StringBuilder(text.length)
-        var from = 0
-        for (s in found) {
-            sb.append(text, from, s).append(find.replacement)
-            from = s + query.length
+        scope.launch {
+            val updated = withContext(Dispatchers.Default) {
+                val found = findAll(text, query, !matchCase)
+                if (found.isEmpty()) return@withContext null
+                val sb = StringBuilder(text.length)
+                var from = 0
+                for (s in found) {
+                    sb.append(text, from, s).append(replacement)
+                    from = s + query.length
+                }
+                sb.append(text, from, text.length)
+                sb.toString()
+            } ?: return@launch
+            if (session.state.text.toString() != text) return@launch
+            session.replaceAll(updated) // one undoable edit
+            find.matches = emptyList()
+            find.current = -1
         }
-        sb.append(text, from, text.length)
-        session.replaceAll(sb.toString()) // one undoable edit
-        find.matches = emptyList()
-        find.current = -1
     }
 
     fun formatJson() {
@@ -494,7 +508,7 @@ private fun StatusLine(session: TextSession, stats: EditorStats, readOnlyLines: 
             }
             Text(
                 session.format.label,
-                Modifier.clickable(role = Role.Button, onClickLabel = "Change encoding and line endings", onClick = onEncoding).padding(vertical = 2.dp),
+                Modifier.clickable(role = Role.Button, onClickLabel = "Change encoding and line endings", onClick = onEncoding).padding(vertical = 8.dp),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.primary,
                 maxLines = 1,

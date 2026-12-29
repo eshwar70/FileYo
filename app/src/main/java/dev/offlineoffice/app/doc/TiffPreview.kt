@@ -99,10 +99,16 @@ private fun unpackStrip(bytes:ByteArray,at:Int,size:Int,compression:Int,count:In
         }
         32773->while(n<count){
             val control=next()
-            if(control<128)repeat(control+1){dst[n++]=next().toByte()}
+            if(control<128){
+                val run=control+1
+                require(n+run<=count){"TIFF PackBits strip overflow."}
+                repeat(run){dst[n++]=next().toByte()}
+            }
             if(control>128){
+                val run=257-control
+                require(n+run<=count){"TIFF PackBits strip overflow."}
                 val value=next().toByte()
-                repeat(257-control){dst[n++]=value}
+                repeat(run){dst[n++]=value}
             }
         }
         5->{
@@ -126,8 +132,12 @@ private fun unpackStrip(bytes:ByteArray,at:Int,size:Int,compression:Int,count:In
                 if(code==free){require(previous>=0);stack[depth++]=first;current=previous}
                 while(current>255){stack[depth++]=suffix[current];current=prefix[current]}
                 first=suffix[current]
+                require(n<count){"TIFF LZW strip overflow."}
                 dst[n++]=first
-                while(depth>0)dst[n++]=stack[--depth]
+                while(depth>0){
+                    require(n<count){"TIFF LZW strip overflow."}
+                    dst[n++]=stack[--depth]
+                }
                 if(previous>=0 && free<4096){
                     prefix[free]=previous;suffix[free++]=first
                     if(width<12 && free==(1 shl width)-1)width++

@@ -11,10 +11,20 @@ internal fun speakerNotes(file:File):List<Cue> = ZipFile(file).use { zip ->
     var budget=16L*1024*1024
     fun parse(name:String,read:(X)->Unit) {
         val entry=zip.getEntry(name)?:return
-        require(entry.size in 0..budget)
-        budget-=entry.size
-        val bytes=ByteArray(entry.size.toInt())
-        java.io.DataInputStream(zip.getInputStream(entry)).use { it.readFully(bytes) }
+        val out=java.io.ByteArrayOutputStream()
+        zip.getInputStream(entry).use { input ->
+            val buf=ByteArray(16384)
+            var total=0L
+            while(true){
+                val n=input.read(buf)
+                if(n<0)break
+                total+=n
+                require(total<=budget)
+                out.write(buf,0,n)
+            }
+        }
+        val bytes=out.toByteArray()
+        budget-=bytes.size
         require(!String(bytes,Charsets.UTF_8).contains("<!DOCTYPE",true))
         val p=Xml.newPullParser()
         p.setInput(bytes.inputStream(),"UTF-8")

@@ -39,7 +39,7 @@ object OfficeFonts {
             if (it.moveToFirst()) it.getString(0) else null
         } ?: uri.lastPathSegment?.substringAfterLast('/') ?: "font"
         val dir = dir(context).apply { mkdirs() }
-        val temp = File(dir, ".adding")
+        val temp = File.createTempFile("font-", ".tmp", dir)
         try {
             val input = resolver.openInputStream(uri) ?: throw IOException("$displayName could not be read.")
             input.use { source ->

@@ -59,6 +59,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.style.TextAlign
@@ -119,7 +121,7 @@ fun OfficeView(session: OfficeSession, onSave: () -> Unit, onReload: () -> Unit)
     LaunchedEffect(session) { session.findRequests.collect { findOpen = true } }
     // The menu for selected text opens with a long-press on it, which isn't obvious; say so the
     // first few times a tap selects text.
-    val appSettings = (LocalContext.current.applicationContext as OfficeApp).settings
+    val appSettings = remember(context) { (context.applicationContext as OfficeApp).settings }
     var selectionHint by remember(document) { mutableStateOf(false) }
     LaunchedEffect(document) {
         document.tapSelections.collect {
@@ -146,7 +148,7 @@ fun OfficeView(session: OfficeSession, onSave: () -> Unit, onReload: () -> Unit)
                 )
             }
         }
-        val settings = (LocalContext.current.applicationContext as OfficeApp).settings
+        val settings = appSettings
         val tipSeen by settings.officeTipSeen.collectAsState()
         if (!tipSeen && !editing && !session.readOnly && !findOpen && state == OfficeClient.State.Ready) {
             Surface(color = MaterialTheme.colorScheme.tertiaryContainer) {
@@ -252,7 +254,7 @@ fun OfficeView(session: OfficeSession, onSave: () -> Unit, onReload: () -> Unit)
                 Surface(onClick={outline=true},color = MaterialTheme.colorScheme.surfaceContainer) {
                     Text(
                         line,
-                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 9.dp),
+                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 12.dp),
                         style = MaterialTheme.typography.labelSmall,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -297,9 +299,18 @@ private fun OfficeTools(kind: DocumentKind, document: OfficeClient, hideUnused: 
         ) {
             IconButton(onClick={palette=true}){Icon(Icons.Outlined.Search,"Find a tool")}
             if (kind == DocumentKind.SPREADSHEET) {
-                TextButton(onClick={quickFormula=!quickFormula}){Text(if(quickFormula)"Close fx" else "fx")}
-                TextButton(onClick={number=true}){Text("123")}
-                TextButton(onClick={stats=true}){Text("Σ Stats")}
+                TextButton(
+                    onClick = { quickFormula = !quickFormula },
+                    modifier = Modifier.semantics { contentDescription = if (quickFormula) "Close formulas" else "Formulas" },
+                ) { Text(if (quickFormula) "Close fx" else "fx") }
+                TextButton(
+                    onClick = { number = true },
+                    modifier = Modifier.semantics { contentDescription = "Number format" },
+                ) { Text("123") }
+                TextButton(
+                    onClick = { stats = true },
+                    modifier = Modifier.semantics { contentDescription = "Statistics" },
+                ) { Text("Σ Stats") }
                 TextButton(onClick={quickChart=true},enabled=!busy){Text("Quick chart")}
                 IconButton(onClick = { formula = true }) {
                     Icon(Icons.Outlined.Functions, "Insert formula", tint = MaterialTheme.colorScheme.primary)

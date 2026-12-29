@@ -354,8 +354,10 @@ class TabManager(
                 }
                 unload(tab.id)
                 freshCopies.remove(tab.id)
-                files.deleteWorkingDir(tab.id)
-                File(recoveryRoot, tab.id).deleteRecursively()
+                withContext(Dispatchers.IO) {
+                    files.deleteWorkingDir(tab.id)
+                    File(recoveryRoot, tab.id).deleteRecursively()
+                }
                 db.tabs().delete(tab.id)
                 removeFromOpenTabs(tab.id)
             }
@@ -394,8 +396,10 @@ class TabManager(
                 unload(id)
                 if (!privateTab(id) && tab.grant != GrantType.PERSISTED) tab.workingCopyPath?.let { keepRecentCopy(tab.uri, File(it)) }
                 freshCopies.remove(id)
-                files.deleteWorkingDir(id)
-                File(recoveryRoot, id).deleteRecursively()
+                withContext(Dispatchers.IO) {
+                    files.deleteWorkingDir(id)
+                    File(recoveryRoot, id).deleteRecursively()
+                }
                 val closed = tab.copy(
                     closedAt = System.currentTimeMillis(), dirty = false, recoveryPath = null,
                     workingCopyPath = null, viewState = if(savePrefs.getBoolean("resumePosition",true)) position else null,
@@ -419,8 +423,10 @@ class TabManager(
             mutex.withLock {
                 for (tab in _tabs.value) {
                     unload(tab.id)
-                    files.deleteWorkingDir(tab.id)
-                    File(recoveryRoot, tab.id).deleteRecursively()
+                    withContext(Dispatchers.IO) {
+                        files.deleteWorkingDir(tab.id)
+                        File(recoveryRoot, tab.id).deleteRecursively()
+                    }
                     db.tabs().delete(tab.id)
                 }
                 freshCopies.clear()
@@ -517,10 +523,14 @@ class TabManager(
         if (_tabs.value.any { it.id != id && it.uri == target.toString() }) {
             return@withLock SaveResult.Failed("This file is open in another tab. Choose another name.")
         }
-        files.tryPersist(target, writable = true)
         val result = writeBack(tab, target, checkExternal = tab.uri == target.toString(), saveAs = true)
         if (result == SaveResult.Saved) {
-            val current = currentTab(id)
+            val persisted = files.tryPersist(target, writable = true)
+            var current = currentTab(id)
+            if (persisted && current.grant != GrantType.PERSISTED) {
+                current = current.copy(grant = GrantType.PERSISTED)
+                updateTab(current)
+            }
             if(!privateTab(current.id)) db.recents().upsert(RecentEntity(
                 current.uri, current.displayName, current.kind, current.mimeType,
                 current.sourceSize, System.currentTimeMillis(), current.grant == GrantType.PERSISTED,
@@ -564,7 +574,7 @@ class TabManager(
             mutex.withLock {
                 val tab = _tabs.value.firstOrNull { it.id == id } ?: return@withLock
                 unload(id)
-                File(recoveryRoot, id).deleteRecursively()
+                withContext(Dispatchers.IO) { File(recoveryRoot, id).deleteRecursively() }
                 val clean = tab.copy(dirty = false, recoveryPath = null, recoveryUpdatedAt = null)
                 updateTab(clean)
                 _restored.update { it - id }
@@ -708,7 +718,10 @@ class TabManager(
                 val target = File(dir, "recovery-" + (tab.workingCopyPath?.let { File(it).name } ?: "document"))
                 val temp = File(dir, target.name + ".tmp")
                 session.writeTo(temp)
-                if (!temp.renameTo(target)) throw IOException("Cannot replace recovery copy")
+                if (!temp.renameTo(target)) {
+                    temp.delete()
+                    throw IOException("Cannot replace recovery copy")
+                }
                 updated = updated.copy(dirty = true, recoveryPath = target.path, recoveryUpdatedAt = System.currentTimeMillis())
             }.onFailure {
                 Log.e(TAG, "recovery copy failed for ${tab.displayName}", it)

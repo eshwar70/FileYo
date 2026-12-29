@@ -144,6 +144,8 @@ class PdfViewerState(
     var selectedHighlight by mutableStateOf<Highlight?>(null)
     private var anchor: IntRange? = null
     private var selectJob: Job? = null
+    private var cachedSelectionPage: Int = -1
+    private var cachedSelectionText: String? = null
 
     // search
     var searchOpen by mutableStateOf(false)
@@ -205,6 +207,7 @@ class PdfViewerState(
     fun zoomBy(factor: Float, focal: Offset = Offset(viewport.width / 2f, viewport.height / 2f)) {
         val target = (zoom * factor).coerceIn(minZoom, maxZoom)
         val oldScale = scale
+        if (oldScale <= 0f) return
         val newScale = fitScale * target
         val f = newScale / oldScale
         gestureScale = 1f
@@ -232,11 +235,14 @@ class PdfViewerState(
     fun showMessage(text: String) = onMessage(text)
 
     fun jumpTo(page: Int, topPts: Float = 0f, leftPts: Float? = null) {
+        val lastPage = session.pageSizes.lastIndex
+        if (lastPage < 0) return
+        val safePage = page.coerceIn(0, lastPage)
         scope.launch {
             val y = (topPts * scale - viewport.height / 3f).coerceAtLeast(0f).roundToInt()
-            listState.scrollToItem(page, y)
+            listState.scrollToItem(safePage, y)
             if (leftPts != null && contentWidthPx > viewport.width) {
-                val pageLeft = (contentWidthPx - session.pageSizes[page].width * scale) / 2
+                val pageLeft = (contentWidthPx - session.pageSizes[safePage].width * scale) / 2
                 hScroll.scrollTo((pageLeft + leftPts * scale - viewport.width / 3f).coerceAtLeast(0f).roundToInt())
             }
         }
@@ -351,8 +357,10 @@ class PdfViewerState(
     fun placeSignature(image: Bitmap, initials: Boolean) {
         val target = signatureTarget ?: SignatureTarget(visiblePage(), null)
         signatureTarget = null
-        val size = session.pageSizes[target.page]
+        if (image.height <= 0 || image.width <= 0) return
+        val size = session.pageSizes.getOrNull(target.page) ?: return
         val aspect = image.width.toFloat() / image.height
+        if (aspect <= 0f) return
         val rect = if (target.box != null) {
             PdfLayoutMath.fitInside(target.box, aspect)
         } else {
@@ -366,6 +374,7 @@ class PdfViewerState(
     }
 
     fun placePicture(image: Bitmap) {
+        if (image.height <= 0 || image.width <= 0 || scale <= 0f) return
         val page = visiblePage()
         val size = session.pageSizes.getOrNull(page) ?: return
         val (cx, cy) = visibleCentre(page)
@@ -457,9 +466,12 @@ class PdfViewerState(
                 onMessage("No selectable text here")
                 return@launch
             }
-            val word = PdfText.wordAround(session.pageText(page), at)
+            val text = session.pageText(page)
+            cachedSelectionPage = page
+            cachedSelectionText = text
+            val word = PdfText.wordAround(text, at)
             anchor = word
-            select(page, word.first, word.last + 1)
+            select(page, word.first, word.last + 1, text)
         }
     }
 
@@ -471,13 +483,18 @@ class PdfViewerState(
         selectJob = scope.launch {
             val at = session.charIndexAt(page, x, y, DRAG_TOLERANCE_PT)
             if (at < 0) return@launch
-            val word = PdfText.wordAround(session.pageText(page), at)
-            select(page, minOf(from.first, word.first), maxOf(from.last, word.last) + 1)
+            val text = if (cachedSelectionPage == page) cachedSelectionText else null
+            val pageText = text ?: session.pageText(page).also {
+                cachedSelectionPage = page
+                cachedSelectionText = it
+            }
+            val word = PdfText.wordAround(pageText, at)
+            select(page, minOf(from.first, word.first), maxOf(from.last, word.last) + 1, pageText)
         }
     }
 
-    private suspend fun select(page: Int, start: Int, end: Int) {
-        val text = session.pageText(page)
+    private suspend fun select(page: Int, start: Int, end: Int, pageText: String? = null) {
+        val text = pageText ?: session.pageText(page)
         val rects = session.textRects(page, start, end)
         val s = PdfTextSelection(page, start, end, rects, text.substring(start.coerceIn(0, text.length), end.coerceIn(0, text.length)))
         selection = s
@@ -487,6 +504,8 @@ class PdfViewerState(
     fun clearSelection() {
         selectJob?.cancel()
         anchor = null
+        cachedSelectionPage = -1
+        cachedSelectionText = null
         selection = null
         session.selectedText = null
     }

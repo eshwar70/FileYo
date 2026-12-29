@@ -112,10 +112,16 @@ internal fun RedactDialog(state:PdfViewerState, dismiss:()->Unit) {
         value=null
         try {
             val size=session.pageSizes[active]
-            val width=(1200f*size.width/maxOf(size.width,size.height)).toInt()
-            if(width>0) value=active to session.renderPage(active,width)
+            val maxDim=maxOf(size.width,size.height)
+            val width=if(maxDim>0f) (1200f*size.width/maxDim).toInt() else 0
+            if(width>0 && size.height>0f) value=active to session.renderForExport(active,width)
+            else error="Invalid page dimensions."
         } catch(e:CancellationException) { throw e }
         catch (_:Exception) { error="Cannot load this preview." }
+    }
+    DisposableEffect(source) {
+        val current = source?.second
+        onDispose { current?.recycle() }
     }
     fun save() {
         val changes=edits.toMap()

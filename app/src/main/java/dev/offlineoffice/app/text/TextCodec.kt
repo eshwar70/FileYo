@@ -213,7 +213,18 @@ object TextCodec {
             val buf = encoder.encode(CharBuffer.wrap(withEndings))
             ByteArray(buf.remaining()).also { buf.get(it) }
         } catch (e: CharacterCodingException) {
-            val bad = withEndings.firstOrNull { !encoder.canEncode(it) }?.toString() ?: "?"
+            encoder.reset()
+            var bad = "?"
+            var idx = 0
+            while (idx < withEndings.length) {
+                val cp = withEndings.codePointAt(idx)
+                val glyph = String(Character.toChars(cp))
+                if (!encoder.canEncode(glyph)) {
+                    bad = glyph
+                    break
+                }
+                idx += Character.charCount(cp)
+            }
             throw UnmappableTextException(format.charset, bad)
         }
         return if (format.bom) bomBytes(format.charset) + body else body

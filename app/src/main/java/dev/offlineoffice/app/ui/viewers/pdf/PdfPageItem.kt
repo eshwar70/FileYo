@@ -30,6 +30,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -108,6 +109,7 @@ fun PdfPageItem(state: PdfViewerState, index: Int) {
     val base by produceState<Bitmap?>(null, index, baseWidth, revision) {
         value = runCatching { session.renderPage(index, baseWidth) }.getOrNull()
     }
+    val baseImage = remember(base) { base?.asImageBitmap() }
     val fields by produceState(emptyList<FormField>(), index, revision) {
         if (session.formType != FormType.NONE) value = runCatching { session.fields(index) }.getOrDefault(emptyList())
     }
@@ -181,7 +183,9 @@ fun PdfPageItem(state: PdfViewerState, index: Int) {
         else emptySet<Int>()
     }
     val marks by session.marks.collectAsState()
-    val matches = state.searchMatches.filter { it.page == index }
+    val matches by remember(state.searchMatches, index) {
+        derivedStateOf { state.searchMatches.filter { it.page == index } }
+    }
     val current = state.searchMatches.getOrNull(state.searchIndex)
     val selection = state.selection?.takeIf { it.page == index }
     val selectedHighlight = state.selectedHighlight?.takeIf { it.page == index }
@@ -255,8 +259,8 @@ fun PdfPageItem(state: PdfViewerState, index: Int) {
                 )
             }
             .drawWithContent {
-                base?.let {
-                    drawImage(it.asImageBitmap(), dstSize = IntSize(widthPx, heightPx), colorFilter = filter, filterQuality = FilterQuality.Low)
+                baseImage?.let {
+                    drawImage(it, dstSize = IntSize(widthPx, heightPx), colorFilter = filter, filterQuality = FilterQuality.Low)
                 }
                 detail?.takeIf { it.scale == scale }?.let {
                     drawImage(it.image, dstOffset = IntOffset(it.left, it.top), colorFilter = filter, filterQuality = FilterQuality.None)

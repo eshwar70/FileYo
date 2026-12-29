@@ -147,11 +147,14 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         // The activity may be recreated (e.g. a window resize) while the save picker is open.
-        savedInstanceState?.getString("pendingExport")?.let { pendingExport = File(cacheDir, "export/" + File(it).name) }
+        savedInstanceState?.getString("pendingExport")?.takeIf { it.isNotBlank() }?.let { pendingExport = File(cacheDir, "export/" + File(it).name) }
         pendingSaveAs = savedInstanceState?.getStringArray(KEY_PENDING_SAVE_AS)?.let { it[0] to it[1] }
         pendingNewFile = savedInstanceState?.getStringArray(KEY_PENDING_NEW_FILE)?.let { NewFile(it[0], it[1], it[2].ifEmpty { null }) }
         setContent { dev.offlineoffice.app.ui.Personalize {
             val privateMode by app.settings.privateMode.collectAsState()
+            androidx.compose.runtime.LaunchedEffect(privateMode) {
+                if (privateMode) clearShareCache()
+            }
             androidx.compose.runtime.SideEffect {
                 val secure=android.view.WindowManager.LayoutParams.FLAG_SECURE
                 if(privateMode) window.addFlags(secure) else window.clearFlags(secure)
@@ -228,17 +231,27 @@ class MainActivity : ComponentActivity() {
         createNewFile.launch(file.mimeType to file.name)
     }
 
+    private suspend fun clearShareCache() {
+        withContext(Dispatchers.IO) {
+            File(cacheDir, "share").deleteRecursively()
+        }
+    }
+
     /** Writes the blank content of [file] (nothing for an empty file) to [uri], then opens it. */
     private suspend fun writeAndOpen(uri: Uri, file: NewFile) {
         val written = runCatching {
             withContext(Dispatchers.IO) {
-                contentResolver.openOutputStream(uri, "wt")!!.use { out ->
-                    file.templateAsset?.let { asset -> assets.open(asset).use { it.copyTo(out) } }
+                val out = contentResolver.openOutputStream(uri, "wt")
+                    ?: throw java.io.IOException("Destination cannot be opened for writing")
+                out.use { stream ->
+                    file.templateAsset?.let { asset -> assets.open(asset).use { it.copyTo(stream) } }
                 }
             }
         }
         if (written.isFailure) {
-            Toast.makeText(this, "Could not create ${file.name}", Toast.LENGTH_LONG).show()
+            val reason = written.exceptionOrNull()?.message
+            val msg = if (reason.isNullOrBlank()) "Could not create ${file.name}" else "Could not create ${file.name}: $reason"
+            Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
             return
         }
         confirmedSave.value++

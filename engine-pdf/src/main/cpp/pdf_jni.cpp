@@ -18,6 +18,7 @@
 #include <cerrno>
 #include <cmath>
 #include <cstring>
+#include <ctime>
 #include <list>
 #include <mutex>
 #include <string>
@@ -30,6 +31,9 @@
 #include "fpdf_formfill.h"
 #include "fpdf_ppo.h"
 #include "fpdf_save.h"
+#ifndef FPDF_REMOVE_SECURITY
+#define FPDF_REMOVE_SECURITY 3
+#endif
 #include "fpdf_text.h"
 #include "fpdfview.h"
 
@@ -149,7 +153,22 @@ void OnOutputSelectedRect(FPDF_FORMFILLINFO*, FPDF_PAGE, double, double, double,
 void OnSetCursor(FPDF_FORMFILLINFO*, int) {}
 int OnSetTimer(FPDF_FORMFILLINFO* info, int, TimerCallback) { return HostDoc(info)->nextTimer++; }
 void OnKillTimer(FPDF_FORMFILLINFO*, int) {}
-FPDF_SYSTEMTIME OnGetLocalTime(FPDF_FORMFILLINFO*) { return FPDF_SYSTEMTIME{}; }
+FPDF_SYSTEMTIME OnGetLocalTime(FPDF_FORMFILLINFO*) {
+    FPDF_SYSTEMTIME st{};
+    const time_t now = time(nullptr);
+    struct tm local{};
+    if (localtime_r(&now, &local) != nullptr) {
+        st.wYear = static_cast<unsigned short>(local.tm_year + 1900);
+        st.wMonth = static_cast<unsigned short>(local.tm_mon + 1);
+        st.wDayOfWeek = static_cast<unsigned short>(local.tm_wday);
+        st.wDay = static_cast<unsigned short>(local.tm_mday);
+        st.wHour = static_cast<unsigned short>(local.tm_hour);
+        st.wMinute = static_cast<unsigned short>(local.tm_min);
+        st.wSecond = static_cast<unsigned short>(local.tm_sec);
+        st.wMilliseconds = 0;
+    }
+    return st;
+}
 void OnChange(FPDF_FORMFILLINFO*) {}
 FPDF_PAGE OnGetPage(FPDF_FORMFILLINFO* info, FPDF_DOCUMENT, int index) {
     return GetPage(HostDoc(info), index);
@@ -202,6 +221,11 @@ struct Affine {
     }
     void Unmap(double ux, double uy, double* x, double* y) const {
         const double det = a * d - b * c;
+        if (std::fabs(det) < 1e-12) {
+            *x = 0;
+            *y = 0;
+            return;
+        }
         const double px = ux - e, py = uy - f;
         *x = (d * px - c * py) / det;
         *y = (-b * px + a * py) / det;
@@ -296,6 +320,7 @@ std::u16string ReadWide(Getter getter) {
 }
 
 std::u16string JavaToWide(JNIEnv* env, jstring s) {
+    if (s == nullptr) return {};
     const jchar* chars = env->GetStringChars(s, nullptr);
     if (chars == nullptr) return {};  // OutOfMemoryError is pending
     std::u16string out(reinterpret_cast<const char16_t*>(chars), env->GetStringLength(s));
@@ -316,6 +341,10 @@ FPDF_BITMAP CopyBitmap(JNIEnv* env, jobject bitmap) {
     void* pixels = nullptr;
     if (AndroidBitmap_lockPixels(env, bitmap, &pixels) != ANDROID_BITMAP_RESULT_SUCCESS) return nullptr;
     const int w = static_cast<int>(info.width), h = static_cast<int>(info.height);
+    if (w <= 0 || h <= 0) {
+        AndroidBitmap_unlockPixels(env, bitmap);
+        return nullptr;
+    }
     FPDF_BITMAP out = FPDFBitmap_Create(w, h, 1);
     if (out != nullptr) {
         auto* dst = static_cast<uint8_t*>(FPDFBitmap_GetBuffer(out));
@@ -479,6 +508,7 @@ Java_dev_offlineoffice_pdf_PdfiumNative_formType(JNIEnv*, jclass, jlong handle) 
 JNIEXPORT jboolean JNICALL
 Java_dev_offlineoffice_pdf_PdfiumNative_pageSize(JNIEnv* env, jclass, jlong handle, jint index,
                                                  jfloatArray out) {
+    if (out == nullptr || env->GetArrayLength(out) < 2) return JNI_FALSE;
     std::lock_guard<std::mutex> guard(g_lock);
     FS_SIZEF size{};
     if (!FPDF_GetPageSizeByIndexF(FromHandle(handle)->doc, index, &size)) return JNI_FALSE;
@@ -494,6 +524,7 @@ JNIEXPORT void JNICALL
 Java_dev_offlineoffice_pdf_PdfiumNative_renderPage(JNIEnv* env, jclass, jlong handle, jint index,
                                                    jobject bitmap, jint startX, jint startY,
                                                    jint sizeX, jint sizeY, jboolean drawAnnots) {
+    if (sizeX <= 0 || sizeY <= 0) return;
     std::lock_guard<std::mutex> guard(g_lock);
     Document* d = FromHandle(handle);
     AndroidBitmapInfo info{};
@@ -1018,8 +1049,7 @@ JNIEXPORT jstring JNICALL
 Java_dev_offlineoffice_pdf_PdfiumNative_linkAt(JNIEnv* env, jclass, jlong handle, jint index, jfloat x, jfloat y) {
     std::lock_guard<std::mutex> guard(g_lock);
     Document* d = FromHandle(handle);
-    FPDF_PAGE page;
-    FPDF_TEXTPAGE text = GetTextPage(d, index, &page);
+    FPDF_PAGE page = GetPage(d, index);
     if (page == nullptr) return nullptr;
     double ux, uy;
     DisplayToUser(page).Map(x, y, &ux, &uy);
@@ -1082,6 +1112,7 @@ Java_dev_offlineoffice_pdf_PdfiumNative_linkAt(JNIEnv* env, jclass, jlong handle
     }
 
     // Plain-text links ("www.example.com", "name@example.com"); PDFium adds http:// or mailto:.
+    FPDF_TEXTPAGE text = GetTextPage(d, index, &page);
     if (text == nullptr) return nullptr;
     FPDF_PAGELINK web = FPDFLink_LoadWebLinks(text);
     if (web == nullptr) return nullptr;
@@ -1137,6 +1168,20 @@ Java_dev_offlineoffice_pdf_PdfiumNative_save(JNIEnv*, jclass, jlong handle, jint
     return ok && !writer.failed ? JNI_TRUE : JNI_FALSE;
 }
 
+// Saves an unencrypted copy of the document into fd (not closed here) using FPDF_REMOVE_SECURITY.
+JNIEXPORT jboolean JNICALL
+Java_dev_offlineoffice_pdf_PdfiumNative_saveUnlocked(JNIEnv*, jclass, jlong handle, jint fd) {
+    std::lock_guard<std::mutex> guard(g_lock);
+    Document* d = FromHandle(handle);
+    if (d->form != nullptr) FORM_ForceToKillFocus(d->form);
+    FileWriter writer;
+    writer.base.version = 1;
+    writer.base.WriteBlock = WriteBlock;
+    writer.fd = fd;
+    const bool ok = FPDF_SaveAsCopy(d->doc, &writer.base, FPDF_REMOVE_SECURITY);
+    return ok && !writer.failed ? JNI_TRUE : JNI_FALSE;
+}
+
 // --- drawn annotations (PDFium generates their appearance) ---
 
 namespace {
@@ -1188,24 +1233,45 @@ Java_dev_offlineoffice_pdf_PdfiumNative_addInk(JNIEnv* env, jclass, jlong handle
     FPDF_ANNOTATION annot = FPDFPage_CreateAnnot(page, FPDF_ANNOT_INK);
     if (annot == nullptr) return JNI_FALSE;
     const Affine m = DisplayToUser(page);
-    float l = 1e9f, t = 1e9f, r = -1e9f, b = -1e9f;
+    float l = 0, t = 0, r = 0, b = 0;
+    bool hasPoint = false;
     bool ok = true;
     for (size_t i = 0; i < s.size() && ok;) {
-        const auto count = static_cast<size_t>(s[i++]);
-        if (count == 0 || i + 2 * count > s.size()) break;
+        const float rawCount = s[i++];
+        if (!std::isfinite(rawCount) || rawCount <= 0.0f) {
+            ok = false;
+            break;
+        }
+        const auto count = static_cast<size_t>(rawCount);
+        if (count == 0 || count > (s.size() - i) / 2) {
+            ok = false;
+            break;
+        }
         std::vector<FS_POINTF> points(count);
         for (size_t p = 0; p < count; ++p, i += 2) {
+            if (!std::isfinite(s[i]) || !std::isfinite(s[i + 1])) {
+                ok = false;
+                break;
+            }
             double ux, uy;
             m.Map(s[i], s[i + 1], &ux, &uy);
             points[p] = {static_cast<float>(ux), static_cast<float>(uy)};
-            l = std::min(l, s[i]); r = std::max(r, s[i]);
-            t = std::min(t, s[i + 1]); b = std::max(b, s[i + 1]);
+            if (!hasPoint) {
+                l = r = s[i];
+                t = b = s[i + 1];
+                hasPoint = true;
+            } else {
+                l = std::min(l, s[i]); r = std::max(r, s[i]);
+                t = std::min(t, s[i + 1]); b = std::max(b, s[i + 1]);
+            }
         }
-        ok = FPDFAnnot_AddInkStroke(annot, points.data(), count) >= 0;
+        if (ok) ok = FPDFAnnot_AddInkStroke(annot, points.data(), count) >= 0;
     }
-    if (ok) {
+    if (ok && hasPoint) {
         const FS_RECTF rect = UserRect(m, l, t, r, b, width);
         ok = FPDFAnnot_SetRect(annot, &rect) && StyleAnnot(annot, color, width);
+    } else {
+        ok = false;
     }
     return FinishAnnot(d, index, page, annot, ok);
 }
@@ -1254,8 +1320,12 @@ Java_dev_offlineoffice_pdf_PdfiumNative_deletePages(JNIEnv* env, jclass, jlong h
     std::vector<jint> pages(static_cast<size_t>(env->GetArrayLength(indices)));
     env->GetIntArrayRegion(indices, 0, static_cast<jsize>(pages.size()), pages.data());
     CloseAllPages(d);
+    const int pageCount = FPDF_GetPageCount(d->doc);
     std::sort(pages.rbegin(), pages.rend());  // last first, so earlier indices stay valid
-    for (jint p : pages) FPDFPage_Delete(d->doc, p);
+    pages.erase(std::unique(pages.begin(), pages.end()), pages.end());
+    for (jint p : pages) {
+        if (p >= 0 && p < pageCount) FPDFPage_Delete(d->doc, p);
+    }
     return JNI_TRUE;
 }
 
@@ -1267,8 +1337,15 @@ Java_dev_offlineoffice_pdf_PdfiumNative_rotatePages(JNIEnv* env, jclass, jlong h
     std::vector<jint> pages(static_cast<size_t>(env->GetArrayLength(indices)));
     env->GetIntArrayRegion(indices, 0, static_cast<jsize>(pages.size()), pages.data());
     CloseAllPages(d);
+    const int pageCount = FPDF_GetPageCount(d->doc);
+    std::sort(pages.begin(), pages.end());
+    pages.erase(std::unique(pages.begin(), pages.end()), pages.end());
     bool ok = true;
     for (jint p : pages) {
+        if (p < 0 || p >= pageCount) {
+            ok = false;
+            continue;
+        }
         FPDF_PAGE page = FPDF_LoadPage(d->doc, p);
         if (page == nullptr) {
             ok = false;
@@ -1317,7 +1394,13 @@ Java_dev_offlineoffice_pdf_PdfiumNative_importPages(JNIEnv*, jclass, jlong handl
     const int count = FPDF_GetPageCount(src.doc);
     CloseAllPages(d);
     const bool ok = FPDF_ImportPages(d->doc, src.doc, nullptr, insertAt);
-    return ok ? count : -FPDF_ERR_UNKNOWN;
+    if (!ok) {
+        FPDF_CloseDocument(src.doc);
+        close(src.fd);
+        d->imports.pop_back();
+        return -FPDF_ERR_UNKNOWN;
+    }
+    return count;
 }
 
 // Writes a new PDF holding copies of the pages at `indices` (in that order) to fd (not closed here).

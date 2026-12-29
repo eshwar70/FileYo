@@ -65,6 +65,7 @@ internal fun previewDxf(raw:String,shortened:Boolean):PreviewBook{
             }
         }
     }
+    flush()
     require(lines.isNotEmpty()){"No supported geometry. Export the drawing as a PDF for a full view."}
     val note="2D outline preview · ${lines.size} lines · $ignored other entities omitted"+
         if(shortened || pairs>=250000 || lines.size>=20000)" · size limit reached" else ""

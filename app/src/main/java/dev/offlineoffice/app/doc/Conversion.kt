@@ -166,9 +166,13 @@ internal suspend fun Conversion.convert(context: Context, tabs: TabManager, sour
                         }
                         out.toByteArray()
                     }
-                    val decoded = TextCodec.decode(bytes,options.encoding.takeIf { it.isNotEmpty() }?.let {
-                        dev.offlineoffice.app.text.TextFormat.DEFAULT.copy(charset=it)
-                    })
+                    val decoded = TextCodec.decode(
+                        bytes,
+                        options.encoding.takeIf { it.isNotEmpty() }?.let {
+                            dev.offlineoffice.app.text.TextFormat.DEFAULT.copy(charset = it)
+                        },
+                        dev.offlineoffice.app.text.CharsetGuesser::candidates,
+                    )
                     require(!decoded.lossy && '\u0000' !in decoded.text) { "Choose a readable text file." }
                     if (this@convert == Conversion.MARKDOWN_WORD) writeTextDocument(target, listOf(decoded.text), markdown=true)
                     else if (this@convert == Conversion.TEXT_WORD) writeTextDocument(target, listOf(decoded.text))
@@ -200,7 +204,7 @@ internal suspend fun Conversion.convert(context: Context, tabs: TabManager, sour
         return
     }
     val id = tabs.open(sources.single(), OpenOrigin.PICKER) ?: error("Cannot open this document.")
-    withTimeout(150_000) {
+    withTimeout(600_000L) {
         val state = tabs.sessions.first { it[id] is SessionState.Ready || it[id] is SessionState.Failed }[id]
         if (state is SessionState.Failed) throw IOException(state.message)
         val session = (state as SessionState.Ready).session

@@ -11,10 +11,15 @@ import dev.offlineoffice.app.ui.viewers.pdf.PdfViewer
 
 /** Shows the viewer/editor for a loaded session. Keyed so each tab keeps its own UI state. */
 @Composable
-fun DocumentHost(session: DocumentSession, onSave: () -> Unit, onReload: () -> Unit) {
+fun DocumentHost(
+    session: DocumentSession,
+    onSave: () -> Unit,
+    onReload: () -> Unit,
+    onRemoveLock: (() -> Unit)? = null,
+) {
     key(session) {
         when (session) {
-            is PdfSession -> PdfViewer(session)
+            is PdfSession -> PdfViewer(session, onRemoveLock = onRemoveLock)
             is TextSession -> TextEditorView(session)
             is OfficeSession -> OfficeView(session, onSave, onReload)
         }

@@ -23,6 +23,7 @@ internal inline fun writeOfficeExport(target: File, write: (File, String) -> Uni
         write(staged, format)
         if (part == null) {
             RandomAccessFile(staged, "r").use { pdf ->
+                if (pdf.length() < 5) throw IOException("Incomplete PDF export")
                 val header = ByteArray(5)
                 pdf.readFully(header)
                 val tail = ByteArray(minOf(pdf.length(), 1024L).toInt())

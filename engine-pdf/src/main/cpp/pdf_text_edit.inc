@@ -294,7 +294,9 @@ Java_dev_offlineoffice_pdf_PdfiumNative_substituteText(JNIEnv* env, jclass, jlon
         FPDFPageObj_Destroy(obj); EvictPage(d,index); return JNI_FALSE;
     }
     if (!FPDFPage_InsertObjectAtIndex(page,obj,id)) {
-        EvictPage(d,index); return JNI_FALSE;
+        FPDFPageObj_Destroy(obj);
+        EvictPage(d,index);
+        return JNI_FALSE;
     }
     auto updated = FPDFText_LoadPage(page);
     bool ok = updated && MatchesEdit(obj,updated,value);

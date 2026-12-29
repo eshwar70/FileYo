@@ -319,7 +319,7 @@ internal class OfficeDocument(private val context: Context, val file: File) {
             // The front-end comes from file:///android_asset, which these do not affect.
             settings.allowFileAccess = false
             settings.allowContentAccess = false
-            webViewClient = COWebViewClient(socket)
+            webViewClient = COWebViewClient(socket, listOf(context.cacheDir, File(context.applicationInfo.dataDir)))
             addJavascriptInterface(bridge, "COOLMessageHandler")
             // Looked up per touch: the listener is initialised after this view.
             setOnTouchListener { v, e -> longPressSelects.onTouch(v, e) }
@@ -432,7 +432,7 @@ internal class OfficeDocument(private val context: Context, val file: File) {
             is EngineEvent.TextSelection -> pendingSelection.get()?.complete(event.text)
             null -> Unit
         }
-        webView.post { webView.evaluateJavascript("window.socket.doSend();", null) }
+        webView.post { webView.evaluateJavascript("if (window.socket && window.socket.doSend) window.socket.doSend();", null) }
     }
 
     private val clipboard = context.getSystemService(ClipboardManager::class.java)
@@ -964,8 +964,16 @@ internal class OfficeDocument(private val context: Context, val file: File) {
                   if (e.preventDefault) e.preventDefault();
                   // Lifting the finger ends with a tap, which would clear a selection made now,
                   // so the word is selected just after, with two taps (as a double-tap does).
-                  const select = () => setTimeout(() => { this.propagateOnClick(section, point, e); this.propagateOnClick(section, point, e); }, 60);
+                  const cleanup = () => {
+                    document.removeEventListener('touchend', select, true);
+                    document.removeEventListener('touchcancel', cleanup, true);
+                  };
+                  const select = () => {
+                    document.removeEventListener('touchcancel', cleanup, true);
+                    setTimeout(() => { this.propagateOnClick(section, point, e); this.propagateOnClick(section, point, e); }, 60);
+                  };
                   document.addEventListener('touchend', select, { once: true, capture: true });
+                  document.addEventListener('touchcancel', cleanup, { once: true, capture: true });
                   return;
                 }
                 return menu.apply(this, arguments);

@@ -50,6 +50,7 @@ import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.KeyboardArrowUp
+import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.StickyNote2
 import androidx.compose.material.icons.outlined.ZoomIn
@@ -108,7 +109,7 @@ import kotlinx.coroutines.launch
  * search, AcroForm filling, flat-form marks and signatures.
  */
 @Composable
-fun PdfViewer(session: PdfSession) {
+fun PdfViewer(session: PdfSession, onRemoveLock: (() -> Unit)? = null) {
     val locked by session.locked.collectAsState()
     if (locked) {
         PasswordPrompt(session)
@@ -210,6 +211,7 @@ fun PdfViewer(session: PdfSession) {
                     state.signatureTarget = null
                     showSignatures = true
                 },
+                onRemoveLock = if (session.passwordProtected && !locked) onRemoveLock else null,
             )
         }
         if (session.passwordProtected && !LocalFullScreen.current) {
@@ -280,8 +282,9 @@ fun PdfViewer(session: PdfSession) {
                 shape = MaterialTheme.shapes.small,
                 color = MaterialTheme.colorScheme.inverseSurface.copy(alpha = 0.8f),
             ) {
+                val pageCount = session.pageSizes.size
                 Text(
-                    "${listState.firstVisibleItemIndex + 1} / ${session.pageSizes.size}",
+                    if (pageCount == 0) "0 / 0" else "${listState.firstVisibleItemIndex + 1} / $pageCount",
                     Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
                     color = MaterialTheme.colorScheme.inverseOnSurface,
                     style = MaterialTheme.typography.labelMedium,
@@ -336,7 +339,12 @@ private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.detectPi
 }
 
 @Composable
-private fun PdfToolbar(state: PdfViewerState, onThumbnails: () -> Unit, onSign: () -> Unit) {
+private fun PdfToolbar(
+    state: PdfViewerState,
+    onThumbnails: () -> Unit,
+    onSign: () -> Unit,
+    onRemoveLock: (() -> Unit)? = null,
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var loadingPicture by remember { mutableStateOf(false) }
@@ -372,6 +380,7 @@ private fun PdfToolbar(state: PdfViewerState, onThumbnails: () -> Unit, onSign: 
     var fillMenu by remember { mutableStateOf(false) }
     var zoomMenu by remember { mutableStateOf(false) }
     var annotateMenu by remember { mutableStateOf(false) }
+    var overflowMenu by remember { mutableStateOf(false) }
     Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
         Row(
             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 4.dp),
@@ -493,6 +502,22 @@ private fun PdfToolbar(state: PdfViewerState, onThumbnails: () -> Unit, onSign: 
             IconButton(onClick = { state.zoomBy(1.25f) }, enabled = state.zoom < state.maxZoom * 0.999f) {
                 Icon(Icons.Outlined.ZoomIn, "Zoom in")
             }
+            }
+            if (onRemoveLock != null) {
+                Box {
+                    IconButton(onClick = { overflowMenu = true }) {
+                        Icon(Icons.Outlined.MoreVert, "More options")
+                    }
+                    DropdownMenu(expanded = overflowMenu, onDismissRequest = { overflowMenu = false }) {
+                        DropdownMenuItem(
+                            text = { Text("Remove file lock") },
+                            onClick = {
+                                overflowMenu = false
+                                onRemoveLock()
+                            },
+                        )
+                    }
+                }
             }
         }
     }

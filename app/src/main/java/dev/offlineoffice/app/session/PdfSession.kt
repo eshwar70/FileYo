@@ -131,12 +131,13 @@ class PdfSession(override val tabId: String) : DocumentSession, SaveAdvice, Docu
         possibleSignature = snapshot.inputStream().use(::signatureMarker)
         incrementalSafe = PdfXref.endsWithClassicXref(snapshot)
         viewState?.let {
-            val json = JSONObject(it)
-            initialPage = json.optInt("page")
-            initialOffset = json.optInt("offset")
-            initialZoom = json.optDouble("zoom", 1.0).toFloat().coerceIn(MIN_ZOOM, MAX_ZOOM)
-            _signed.value = json.optBoolean("signed")
-            contentEdited = false
+            runCatching { JSONObject(it) }.getOrNull()?.let { json ->
+                initialPage = json.optInt("page")
+                initialOffset = json.optInt("offset")
+                initialZoom = json.optDouble("zoom", 1.0).toFloat().coerceIn(MIN_ZOOM, MAX_ZOOM)
+                _signed.value = json.optBoolean("signed")
+                contentEdited = false
+            }
         }
         try {
             openSnapshot(snapshot, null)
@@ -541,6 +542,14 @@ class PdfSession(override val tabId: String) : DocumentSession, SaveAdvice, Docu
         doc.saveTo(target, incremental = !contentEdited && incrementalSafe)
     }
 
+    /** Writes an unencrypted copy of an already-unlocked open document to [target]. */
+    suspend fun saveUnlockedCopy(target: File) = withContext(thread) {
+        val doc = document ?: throw IllegalStateException(
+            if (_locked.value) "Unlock the document first" else "session closed",
+        )
+        doc.saveUnlockedTo(target)
+    }
+
     override fun markSaved() {
         _dirty.value = false
         _signed.value = false
@@ -554,16 +563,21 @@ class PdfSession(override val tabId: String) : DocumentSession, SaveAdvice, Docu
     }
 
     override suspend fun close() {
-        withContext(thread) {
-            document?.close()
-            document = null
-            lockedSnapshot?.delete()
-            lockedSnapshot = null
-            renderCache.evictAll()
-            dropUndo()
-            undoDir?.deleteRecursively()
+        try {
+            withContext(thread) {
+                document?.close()
+                document = null
+                lockedSnapshot?.delete()
+                lockedSnapshot = null
+                renderCache.evictAll()
+                dropUndo()
+                undoDir?.deleteRecursively()
+            }
+        } catch (_: java.util.concurrent.RejectedExecutionException) {
+            // Already closed.
+        } finally {
+            executor.shutdown()
         }
-        executor.shutdown()
     }
 
     companion object {

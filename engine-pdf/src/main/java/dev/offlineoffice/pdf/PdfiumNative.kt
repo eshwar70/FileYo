@@ -123,4 +123,7 @@ internal object PdfiumNative {
 
     /** Writes a copy of the document to [fd] (not closed). */
     @JvmStatic external fun save(handle: Long, fd: Int, incremental: Boolean): Boolean
+
+    /** Writes an unencrypted copy of the document to [fd] (not closed). */
+    @JvmStatic external fun saveUnlocked(handle: Long, fd: Int): Boolean
 }

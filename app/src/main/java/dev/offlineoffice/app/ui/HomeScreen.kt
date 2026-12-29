@@ -32,6 +32,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowForward
@@ -227,7 +228,8 @@ fun HomeScreen(
         ordering.edit().putString("order",order.joinToString("\n")).apply()
     }
     val folders=remember(recents){recents.map{Uri.parse(it.uri)}.filter{folderKey(it)!=null}.distinctBy(::folderKey).take(10)}
-    val collections=recents.flatMap{tags[it.uri].orEmpty().split(',')}.map{it.trim()}.filter{it.isNotEmpty()}.distinct().take(50)
+    val tagSnapshot=tags.toMap()
+    val collections=remember(recents,tagSnapshot){recents.flatMap{tagSnapshot[it.uri].orEmpty().split(',')}.map{it.trim()}.filter{it.isNotEmpty()}.distinct().take(50)}
     var selectedGroup by rememberSaveable{mutableStateOf("")}
     var folder by rememberSaveable{mutableStateOf<String?>(null)}
     LaunchedEffect(folders,collections,recents){
@@ -242,7 +244,11 @@ fun HomeScreen(
     LaunchedEffect(kinds){
         if(kinds.isNotEmpty() && kinds.none{it.name==kindFilter})kindFilter=""
     }
-    val eligible=ranked.filter { it !in hidden && it !in dismissing && grouped(it.uri) && included(it.kind) && (shelf != 1 || it.pinned) }
+    val hiddenSnapshot=hidden.toSet()
+    val dismissingSnapshot=dismissing.toSet()
+    val eligible=remember(ranked,hiddenSnapshot,dismissingSnapshot,folder,selectedGroup,tagSnapshot,kindFilter,shelf){
+        ranked.filter { it !in hiddenSnapshot && it !in dismissingSnapshot && grouped(it.uri) && included(it.kind) && (shelf != 1 || it.pinned) }
+    }
     val now=remember(recents){System.currentTimeMillis()}
     val date=remember{java.text.SimpleDateFormat("yyyy-MM-dd MMMM",java.util.Locale.getDefault())}
     fun metadata(uri:String,name:String,kind:DocumentKind,time:Long)=
@@ -253,8 +259,11 @@ fun HomeScreen(
     val searchHits=remember(query,shelf,eligible,privateMode,expanded,scanSearch,reuseText){mutableStateMapOf<String,String>()}
     var searchJob by remember{mutableStateOf<kotlinx.coroutines.Job?>(null)}
     DisposableEffect(searchHits){onDispose{searchJob?.cancel();searchJob=null}}
-    val history=eligible.filter{terms.isEmpty() || it.uri in searchHits || matches(metadata(it.uri,it.displayName,it.kind,it.lastOpenedAt))}
-    val picked=history.filter{it.uri in selected}
+    val searchHitKeys=searchHits.keys.toSet()
+    val history=remember(eligible,terms,searchHitKeys,tagSnapshot,now){
+        eligible.filter{terms.isEmpty() || it.uri in searchHitKeys || matches(metadata(it.uri,it.displayName,it.kind,it.lastOpenedAt))}
+    }
+    val picked=remember(history,selected){history.filter{it.uri in selected}}
     LaunchedEffect(history,shelf){selected=if(shelf>1)emptySet() else picked.map{it.uri}.toSet()}
     val ranksByUri=remember(history){history.withIndex().associate{it.value.uri to it.index}}
     val display=remember(grid,shelf,query,kindFilter,folder,selectedGroup){mutableStateListOf<RecentEntity>().also{it.addAll(history)}}
@@ -305,7 +314,9 @@ fun HomeScreen(
     }
     fun share(file:RecentEntity)=shareMany(listOf(file))
     val closedMatches = closed.filter { grouped(it.uri) && included(it.kind) && (terms.isEmpty() || matches(metadata(it.uri,it.displayName,it.kind,it.lastActiveAt))) }
-    val active = open.filter { grouped(it.uri) && included(it.kind) && (terms.isEmpty() || matches(metadata(it.uri,it.displayName,it.kind,it.lastActiveAt))) }
+    val active = remember(open,folder,selectedGroup,tagSnapshot,kindFilter,terms,now){
+        open.filter { grouped(it.uri) && included(it.kind) && (terms.isEmpty() || matches(metadata(it.uri,it.displayName,it.kind,it.lastActiveAt))) }
+    }
     val colors = MaterialTheme.colorScheme
     fun status(file:RecentEntity):String{
         val tab=open.firstOrNull{it.uri==file.uri}
@@ -503,16 +514,17 @@ fun HomeScreen(
                             .groupBy{if(it.pinned)"Starred" else recentDay(it.lastOpenedAt,now)}
                         groups.forEach{(title,files)->
                             item("group-$title"){Text(title,Modifier.padding(horizontal=20.dp,vertical=8.dp),style=MaterialTheme.typography.labelLarge,color=colors.primary)}
-                            items(files.chunked(2),key={pair->"grid-"+pair.first().uri}){pair->
+                            itemsIndexed(files.chunked(2),key={_,pair->"grid-"+pair.first().uri}){rowIndex,pair->
                                 Row(modeMotion.fillMaxWidth().padding(horizontal=16.dp,vertical=if(compactRows)2.dp else 5.dp),horizontalArrangement=Arrangement.spacedBy(10.dp)){
-                                    for(file in pair)key(file.uri){
+                                    pair.forEachIndexed{colIndex,file->key(file.uri){
+                                        val fileIndex=rowIndex*2+colIndex
                                         val checked=file.uri in selected
                                         val origin=LocalOrigin.current
                                         val card=remember{Origin()}
                                         val visible=remember{androidx.compose.animation.core.MutableTransitionState(returned!=file.uri)}
                                         visible.targetState=file.uri in ranksByUri
                                         androidx.compose.animation.AnimatedVisibility(visible,modifier=Modifier.weight(1f),enter=enterRow,exit=exitRow){
-                                        GridGestures(Modifier.fillMaxWidth(),files.indexOf(file),files.size,selected.isEmpty() && display.toList()==history,
+                                        GridGestures(Modifier.fillMaxWidth(),fileIndex,files.size,selected.isEmpty() && display.toList()==history,
                                             {share(file)},{onDelete(file.uri,file.displayName,file.size)},{to->
                                                 val all=ranked.map{it.uri}.toMutableList()
                                                 val dest=all.indexOf(files[to].uri)
@@ -541,6 +553,7 @@ fun HomeScreen(
                                                 if(selected.isEmpty())IconButton({preview=file}){Icon(Icons.Outlined.Search,"Preview "+file.displayName)}
                                             }
                                         }
+                                    }
                                     }
                                     }
                                     }

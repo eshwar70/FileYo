@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package dev.offlineoffice.app.doc
 
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.InputStream
 import java.io.OutputStream
+import java.util.zip.CRC32
 import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
@@ -40,8 +42,18 @@ internal suspend fun visualOffice(
         for (id in ids) {
             val ratio = ratios[id-1]
             val image = "media/page$id.jpeg"
-            zip.putNextEntry(ZipEntry("$root/$image"))
-            render(id-1,zip)
+            val jpegOut = ByteArrayOutputStream()
+            render(id-1, jpegOut)
+            val jpegBytes = jpegOut.toByteArray()
+            val crc = CRC32().apply { update(jpegBytes) }.value
+            val entry = ZipEntry("$root/$image").apply {
+                method = ZipEntry.STORED
+                size = jpegBytes.size.toLong()
+                compressedSize = jpegBytes.size.toLong()
+                this.crc = crc
+            }
+            zip.putNextEntry(entry)
+            zip.write(jpegBytes)
             zip.closeEntry()
             val fitWidth = if (slides) width else width-457200
             val fitHeight = if (slides) height else height-685800

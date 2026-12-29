@@ -160,10 +160,11 @@ class OfficeClient(context: Context) {
 
     /** Shows the page in [view]; call once its surface exists. */
     fun attach(view: SurfaceView) {
+        val displayId = view.display?.displayId ?: return
         surfaceView = view
         send(P.ATTACH, view.width, view.height, Bundle().apply {
             putBinder(P.KEY_HOST_TOKEN, view.hostToken)
-            putInt(P.KEY_DISPLAY, view.display.displayId)
+            putInt(P.KEY_DISPLAY, displayId)
             putBoolean(P.KEY_KEYBOARD, hasHardwareKeyboard(view.context))
         })
     }
@@ -269,7 +270,7 @@ class OfficeClient(context: Context) {
         surfaceView = null
         if (bound) runCatching { app.unbindService(connection) }
         bound = false
-        if (pid > 0) Process.killProcess(pid)
+        if (pid > 0) runCatching { Process.killProcess(pid) }
         if (binder != null) withTimeoutOrNull(EXIT_TIMEOUT_MS) { died.await() }
     }
 
@@ -310,6 +311,7 @@ class OfficeClient(context: Context) {
 
     private fun onDeath() {
         died.complete(Unit)
+        connected.completeExceptionally(IOException("The Office engine stopped"))
         if (closing) return
         _state.value = State.Failed("The Office engine stopped unexpectedly.")
         saves.values.forEach { it.complete("The Office engine stopped") }

@@ -76,6 +76,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Popup
@@ -388,6 +389,9 @@ fun AppRoot(
                                 Tab(
                                     selected = tab.id == active?.id,
                                     onClick = { select(tab.id) },
+                                    modifier = Modifier.semantics {
+                                        if (tab.dirty) stateDescription = "unsaved changes"
+                                    },
                                     text = { Text(tab.displayName + if (tab.dirty) " •" else "", maxLines = 1, overflow = TextOverflow.Ellipsis) },
                                     icon = { Icon(tab.kind.icon, null, Modifier.size(18.dp)) },
                                 )
@@ -417,13 +421,33 @@ fun AppRoot(
                                 AppTheme(dark = darkPaper || keepChrome) {
                                     Surface(color = MaterialTheme.colorScheme.background) {
                                         CompositionLocalProvider(LocalFullScreen provides fullScreen, LocalDarkTheme provides darkPaper) {
-                                            DocumentHost(state.session, onSave = { if (active.dirty) save(active) }, onReload = { tabs.reload(active.id) })
+                                            var showRemoveLock by remember(active.id) { mutableStateOf(false) }
+                                            DocumentHost(
+                                                state.session,
+                                                onSave = { if (active.dirty) save(active) },
+                                                onReload = { tabs.reload(active.id) },
+                                                onRemoveLock = if (state.session is PdfSession) { { showRemoveLock = true } } else null,
+                                            )
+                                            if (showRemoveLock && state.session is PdfSession) {
+                                                ActivePdfUnlockDialog(
+                                                    displayName = active.displayName,
+                                                    session = state.session,
+                                                    onDismiss = { showRemoveLock = false },
+                                                    onMessage = onMessage,
+                                                )
+                                            }
                                         }
                                     }
                                 }
                             }
                             is SessionState.Failed -> Box(Modifier.fillMaxSize().padding(16.dp), contentAlignment = Alignment.Center) {
-                                ErrorNotice("Could not open ${active.displayName}\n${state.message}")
+                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                    ErrorNotice("Could not open ${active.displayName}\n${state.message}")
+                                    Row(Modifier.padding(top = 12.dp)) {
+                                        TextButton(onClick = { tabs.reload(active.id) }) { Text("Retry") }
+                                        TextButton(onClick = { requestClose(active) }) { Text("Close tab") }
+                                    }
+                                }
                             }
                             else -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { LoadingShimmer() }
                         }

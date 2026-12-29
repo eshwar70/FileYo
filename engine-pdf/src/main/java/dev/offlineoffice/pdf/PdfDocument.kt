@@ -243,6 +243,15 @@ class PdfDocument private constructor(private var handle: Long) : Closeable {
         }
     }
 
+    /** Writes an unencrypted copy to [target] using FPDF_REMOVE_SECURITY. */
+    fun saveUnlockedTo(target: File) {
+        val mode = ParcelFileDescriptor.MODE_WRITE_ONLY or ParcelFileDescriptor.MODE_CREATE or ParcelFileDescriptor.MODE_TRUNCATE
+        ParcelFileDescriptor.open(target, mode).use { pfd ->
+            check(PdfiumNative.saveUnlocked(checkOpen(), pfd.fd)) { "PDFium could not save an unlocked copy" }
+            pfd.fileDescriptor.sync()
+        }
+    }
+
     override fun close() {
         if (handle != 0L) {
             PdfiumNative.close(handle)

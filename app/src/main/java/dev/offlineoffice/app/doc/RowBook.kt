@@ -133,7 +133,10 @@ internal class RowBook(source:InputStream,private val exportOnly:Boolean=false,p
                 else{
                     val doc=read(path)
                     if(path=="xl/workbook.xml"){
-                        doc.documentElement.parts("calcPr").firstOrNull()?.apply{setAttribute("fullCalcOnLoad","1");setAttribute("forceFullCalc","1")}
+                        val calcPr = doc.documentElement.parts("calcPr").firstOrNull()
+                            ?: doc.createElementNS(ns, "calcPr").also { doc.documentElement.appendChild(it) }
+                        calcPr.setAttribute("fullCalcOnLoad","1")
+                        calcPr.setAttribute("forceFullCalc","1")
                     }else for(cell in doc.documentElement.parts("c")){
                         val key="$path#"+cell.getAttribute("r")
                         val value=changes[key]?:continue

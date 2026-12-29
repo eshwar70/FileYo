@@ -5,6 +5,30 @@ import java.io.File
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
+private fun sanitizeXml(value: String, allowTab: Boolean): String {
+    val sb = StringBuilder(value.length)
+    var i = 0
+    while (i < value.length) {
+        val c = value[i]
+        when {
+            c.isHighSurrogate() -> {
+                if (i + 1 < value.length && value[i + 1].isLowSurrogate()) {
+                    sb.append(c).append(value[i + 1])
+                    i += 2
+                    continue
+                }
+            }
+            c.isLowSurrogate() -> Unit
+            c == '&' -> sb.append("&amp;")
+            c == '<' -> sb.append("&lt;")
+            c == '>' -> sb.append("&gt;")
+            (c >= ' ' && c < '\uFFFE') || (allowTab && c == '\t') -> sb.append(c)
+        }
+        i++
+    }
+    return sb.toString()
+}
+
 /** Minimal WordprocessingML, one editable paragraph per input line. */
 internal fun writeTextDocument(file: File, pages: List<String>, markdown:Boolean=false, grid:Boolean=false) {
     require(pages.any { it.isNotBlank() }) { "No readable text found. Try a clearer image or a PDF with selectable text." }
@@ -47,7 +71,7 @@ internal fun writeTextDocument(file: File, pages: List<String>, markdown:Boolean
                     }
                     xml.write("<w:tr>")
                     for(value in columns){
-                        val safe=value.filter{it>=' ' && it<'\uFFFE'}.replace("&","&amp;").replace("<","&lt;").replace(">","&gt;")
+                        val safe=sanitizeXml(value, allowTab = false)
                         xml.write("""<w:tc><w:p><w:r><w:t xml:space="preserve">$safe</w:t></w:r></w:p></w:tc>""")
                     }
                     xml.write("</w:tr>")
@@ -65,8 +89,7 @@ internal fun writeTextDocument(file: File, pages: List<String>, markdown:Boolean
                 xml.write("<w:r>")
                 if(heading!=null)xml.write("""<w:rPr><w:b/><w:sz w:val="${42-heading*3}"/></w:rPr>""")
                 xml.write("""<w:t xml:space="preserve">""")
-                xml.write(line.filter { it >= ' ' && it < '\uFFFE' || it == '\t' }
-                    .replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+                xml.write(sanitizeXml(line, allowTab = true)
                     .replace("\t", "</w:t><w:tab/><w:t xml:space=\"preserve\">"))
                 xml.write("</w:t></w:r></w:p>")
             }

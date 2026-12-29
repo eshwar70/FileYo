@@ -1,5 +1,11 @@
 # FileYo changes
 
+## 3.2.5 · Build 35
+
+Added **Remove file lock** under **Tools → Remove file lock** and in the active **PDF viewer `⋮` menu**. Save a new unlocked copy (original file untouched) to remove PDF password/permission security (`FPDF_REMOVE_SECURITY`) or strip editing, workbook, sheet, and modify-verifier locks from unencrypted Word, Excel, and PowerPoint OOXML files.
+
+Also includes reliability, performance, accessibility, and safety fixes across the PDF engine, Office engine, document converters, and app UI while keeping all animations and offline guarantees intact.
+
 ## 3.2.4 · Build 34
 
 The Paper Studio launcher icon now keeps a white background in light and dark modes. The ribbon fills 70% of the standard visible height, and Android themed icons can use a single-color silhouette.

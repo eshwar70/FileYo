@@ -12,6 +12,12 @@ internal fun pruneTempExports(cache:File,now:Long=System.currentTimeMillis()):In
             it.canonicalFile.parentFile==File(cache,"share").canonicalFile && it.deleteRecursively()
     }
     return shares+cache.listFiles().orEmpty().count { item->
-        disposable.matches(item.name) && item.isFile && item.lastModified() in 1L until cutoff && item.delete()
+        val stale=item.lastModified() in 1L until cutoff
+        when {
+            !stale -> false
+            item.isDirectory && item.name.matches(Regex("search-[0-9a-f-]{36}")) -> item.deleteRecursively()
+            item.isFile && disposable.matches(item.name) -> item.delete()
+            else -> false
+        }
     }
 }

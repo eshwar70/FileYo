@@ -34,15 +34,33 @@ internal suspend fun illustratedBook(file:File,target:File){
     }
     try{
         ZipFile(file).use{zip->
+            fun readBounded(entry:java.util.zip.ZipEntry,maxBytes:Long,errorMsg:String):ByteArray{
+                zip.getInputStream(entry).use{input->
+                    val out=ByteArrayOutputStream()
+                    val buf=ByteArray(16384)
+                    var total=0L
+                    while(true){
+                        val n=input.read(buf)
+                        if(n<0)break
+                        total+=n
+                        require(total<=maxBytes){errorMsg}
+                        out.write(buf,0,n)
+                    }
+                    return out.toByteArray()
+                }
+            }
             val whitespace=Regex("\\s+")
-            val parser=SAXParserFactory.newInstance().apply{isNamespaceAware=true}.newSAXParser()
+            val parser=SAXParserFactory.newInstance().apply{
+                isNamespaceAware=true
+                runCatching{setFeature("http://apache.org/xml/features/disallow-doctype-decl",true)}
+                runCatching{setFeature("http://xml.org/sax/features/external-general-entities",false)}
+                runCatching{setFeature("http://xml.org/sax/features/external-parameter-entities",false)}
+            }.newSAXParser()
             for(path in paths){
                 currentCoroutineContext().ensureActive()
                 val chapter=checkNotNull(zip.getEntry(path))
-                remaining-=chapter.size
-                require(remaining>=0){"Choose a smaller illustrated book."}
-                val bytes=ByteArray(chapter.size.toInt())
-                DataInputStream(zip.getInputStream(chapter)).use{it.readFully(bytes)}
+                val bytes=readBounded(chapter,remaining,"Choose a smaller illustrated book.")
+                remaining-=bytes.size
                 val xml=bytes.decodeToString(throwOnInvalidSequence=true)
                 require(!xml.contains("<!DOCTYPE",true) && '\u0000' !in xml){"Use simple XHTML without an external document type."}
                 val handler=object:DefaultHandler(){
@@ -77,12 +95,16 @@ internal suspend fun illustratedBook(file:File,target:File){
                         }
                     }
                     fun image(href:String){
-                        val name=java.net.URI(path).resolve(href).normalize()
-                        require(!name.isAbsolute && name.authority==null && safeArchivePath(name.path)){"Use local images only."}
-                        val photo=checkNotNull(zip.getEntry(name.path)){"Missing chapter image."}
-                        require(photo.size in 1..4_194_304L){"Large chapter image. Turn off Illustrated EPUB."}
-                        val data=ByteArray(photo.size.toInt())
-                        DataInputStream(zip.getInputStream(photo)).use{it.readFully(data)}
+                        val safeBase=path.replace(" ","%20")
+                        val safeHref=href.replace(" ","%20")
+                        val name=runCatching{java.net.URI(safeBase).resolve(safeHref).normalize()}.getOrElse{
+                            throw IllegalArgumentException("Invalid image reference in chapter.")
+                        }
+                        val decodedPath=name.path?:throw IllegalArgumentException("Use local images only.")
+                        require(!name.isAbsolute && name.authority==null && safeArchivePath(decodedPath)){"Use local images only."}
+                        val photo=zip.getEntry(decodedPath)?:zip.getEntry(name.rawPath?.trimStart('/').orEmpty())?:error("Missing chapter image.")
+                        val data=readBounded(photo,4_194_304L,"Large chapter image. Turn off Illustrated EPUB.")
+                        require(data.isNotEmpty()){"Empty chapter image."}
                         val options=BitmapFactory.Options().apply{inJustDecodeBounds=true;inSampleSize=1}
                         BitmapFactory.decodeByteArray(data,0,data.size,options)
                         require(options.outWidth in 1..16384 && options.outHeight in 1..16384){"Unsupported chapter image."}
@@ -105,7 +127,10 @@ internal suspend fun illustratedBook(file:File,target:File){
                         if(local in blocks || local=="img")flush()
                         if(local in headings)heading=true
                         if(local=="li")buffer.append("• ")
-                        if(local=="img")image(checkNotNull(a.getValue("src")))
+                        if(local=="img"){
+                            val src=a.getValue("src")
+                            if(!src.isNullOrBlank())image(src)
+                        }
                     }
                     override fun endElement(uri:String?,local:String?,q:String?){
                         if(skip>0){skip--;return}

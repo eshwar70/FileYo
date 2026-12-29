@@ -52,7 +52,7 @@ internal object Attachment {
             ZipInputStream(bytes.inputStream(0,n)).use { zip ->
                 val buf = ByteArray(8192)
                 var remaining = 1024 * 1024
-                repeat(48) {
+                repeat(256) {
                     val entry = zip.nextEntry ?: return@use
                     when(entry.name) {
                         "word/document.xml" -> return "docx"

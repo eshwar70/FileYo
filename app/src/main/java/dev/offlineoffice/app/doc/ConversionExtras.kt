@@ -19,7 +19,7 @@ internal fun wordOutline(input:InputStream):String {
     var remaining=32*1024*1024
     ZipInputStream(input.buffered()).use { zip->
         val buf=ByteArray(32768)
-        repeat(2000){
+        repeat(10000){
             val entry=zip.nextEntry?:error("Choose a DOCX file.")
             val out=if(entry.name=="word/document.xml")ByteArrayOutputStream() else null
             while(true){
@@ -51,7 +51,12 @@ internal fun wordOutline(input:InputStream):String {
                     }
                     override fun characters(chars:CharArray,start:Int,count:Int){ if(text)body.append(chars,start,count) }
                 }
-                javax.xml.parsers.SAXParserFactory.newInstance().apply{isNamespaceAware=true}.newSAXParser()
+                javax.xml.parsers.SAXParserFactory.newInstance().apply{
+                    isNamespaceAware=true
+                    runCatching{setFeature("http://apache.org/xml/features/disallow-doctype-decl",true)}
+                    runCatching{setFeature("http://xml.org/sax/features/external-general-entities",false)}
+                    runCatching{setFeature("http://xml.org/sax/features/external-parameter-entities",false)}
+                }.newSAXParser()
                     .parse(org.xml.sax.InputSource(StringReader(xml)),handler)
                 return body.toString()
             }

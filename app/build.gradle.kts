@@ -17,8 +17,8 @@ android {
         applicationId = "app.folio.scan"
         minSdk = 31
         targetSdk = 36
-        versionCode = 34
-        versionName = "3.2.4"
+        versionCode = 35
+        versionName = "3.2.5"
     }
     // The release key lives outside version control (signing/, git-ignored). Without it,
     // release builds fall back to the debug key, which is fine for local testing only.
@@ -44,7 +44,12 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug").also {
+                if (providers.gradleProperty("requireReleaseKey").isPresent) {
+                    throw GradleException("Missing signing/keystore.properties required for release signing.")
+                }
+                logger.warn("WARNING: Release build is falling back to the debug signing key (local testing only).")
+            }
         }
     }
     if (packedOffice) {
@@ -130,6 +135,6 @@ androidComponents {
                 if (perms.isNotEmpty()) throw GradleException("Merged manifest declares permissions: $perms")
             }
         }
-        tasks.matching { it.name == "assemble$name" }.configureEach { dependsOn(check) }
+        tasks.matching { it.name == "assemble$name" || it.name == "bundle$name" }.configureEach { dependsOn(check) }
     }
 }

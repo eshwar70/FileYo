@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package dev.offlineoffice.app.doc
 
-import java.io.DataInputStream
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.InputStream
 import java.util.zip.ZipFile
@@ -27,9 +27,20 @@ internal suspend fun wordTablesToExcel(input: InputStream, cache: File, target: 
         }
         val tables = ZipFile(copy).use { zip ->
             val part = zip.getEntry("word/document.xml") ?: error("Choose an unencrypted DOCX with tables.")
-            require(part.size in 1L..8_388_608L) { "Choose a smaller Word document." }
-            val bytes = ByteArray(part.size.toInt())
-            DataInputStream(zip.getInputStream(part)).use { it.readFully(bytes) }
+            val out = ByteArrayOutputStream()
+            zip.getInputStream(part).use { stream ->
+                val chunk = ByteArray(16384)
+                var total = 0
+                while (true) {
+                    val n = stream.read(chunk)
+                    if (n < 0) break
+                    total += n
+                    require(total <= 8_388_608) { "Choose a smaller Word document." }
+                    out.write(chunk, 0, n)
+                }
+            }
+            val bytes = out.toByteArray()
+            require(bytes.isNotEmpty()) { "Choose a smaller Word document." }
             readWordTables(bytes.toString(Charsets.UTF_8))
         }
         exportWorkbook(target, tables.size) { tables[it] }
@@ -41,7 +52,12 @@ internal suspend fun wordTablesToExcel(input: InputStream, cache: File, target: 
 internal fun readWordTables(xml: String): List<List<List<String>>> {
     require(!xml.contains("<!DOCTYPE", ignoreCase = true) && '\u0000' !in xml) { "Unsupported Word XML." }
     val sheets = mutableListOf<List<List<String>>>()
-    val parser = SAXParserFactory.newInstance().apply { isNamespaceAware = true }.newSAXParser()
+    val parser = SAXParserFactory.newInstance().apply {
+        isNamespaceAware = true
+        runCatching { setFeature("http://apache.org/xml/features/disallow-doctype-decl", true) }
+        runCatching { setFeature("http://xml.org/sax/features/external-general-entities", false) }
+        runCatching { setFeature("http://xml.org/sax/features/external-parameter-entities", false) }
+    }.newSAXParser()
     parser.parse(InputSource(xml.reader()), object : DefaultHandler() {
         var table: MutableList<List<String>>? = null
         var row: MutableList<String>? = null

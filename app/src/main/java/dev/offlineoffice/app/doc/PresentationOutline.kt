@@ -16,10 +16,22 @@ internal fun presentationOutline(file:File):List<String> = ZipFile(file).use{zip
     builder.setEntityResolver{_,_->error("External references are unsupported.")}
     fun xml(path:String):Document{
         val e=zip.getEntry(path)?:error("Missing slide or presentation layout.")
-        require(e.size in 1L..minOf(4_194_304,remaining).toLong()){"Choose a smaller presentation."}
-        remaining-=e.size.toInt()
-        val buf=ByteArray(e.size.toInt())
-        DataInputStream(zip.getInputStream(e)).use{it.readFully(buf)}
+        val limit=minOf(4_194_304,remaining)
+        val out=ByteArrayOutputStream()
+        zip.getInputStream(e).use{input->
+            val chunk=ByteArray(16384)
+            var total=0
+            while(true){
+                val n=input.read(chunk)
+                if(n<0)break
+                total+=n
+                require(total<=limit){"Choose a smaller presentation."}
+                out.write(chunk,0,n)
+            }
+        }
+        val buf=out.toByteArray()
+        require(buf.isNotEmpty()){"Choose a smaller presentation."}
+        remaining-=buf.size
         val text=buf.decodeToString(throwOnInvalidSequence=true)
         require(!text.contains("<!DOCTYPE",true) && '\u0000' !in text)
         return builder.parse(InputSource(StringReader(text)))

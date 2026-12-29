@@ -13,9 +13,10 @@ internal data class PreviewBook(val parts: List<PreviewPart>, val note: String)
 
 private fun plainHtml(html: String): String {
     // No WebView, scripting, external entities or links.
+    val stripped = html.replace(Regex("""(?is)<(script|style)\b[^>]*>.*?</\1\s*>"""), " ")
     val clean = StringBuilder()
     var tag = false
-    for (c in html) when {
+    for (c in stripped) when {
         c == '<' -> tag = true
         c == '>' && tag -> { tag = false; clean.append(' ') }
         !tag -> clean.append(c)
@@ -69,10 +70,14 @@ private fun email(raw: String, files:MutableList<PreviewPart>, complete:Boolean,
             continue
         }
         val content = split.last()
+        val charset = Regex("""(?i)charset\s*=\s*"?([^";\s]+)""").find(props["content-type"].orEmpty())
+            ?.groupValues?.get(1)?.trim()
+            ?.let { runCatching { java.nio.charset.Charset.forName(it) }.getOrNull() }
+            ?: Charsets.UTF_8
         val decoded = when (props["content-transfer-encoding"]?.lowercase()) {
-            "base64" -> runCatching { Base64.getMimeDecoder().decode(content).decodeToString() }.getOrNull() ?: continue
+            "base64" -> runCatching { String(Base64.getMimeDecoder().decode(content), charset) }.getOrNull() ?: continue
             "quoted-printable" -> {
-                val rawBytes = content.replace("=\n","").toByteArray()
+                val rawBytes = content.replace("=\n","").toByteArray(Charsets.ISO_8859_1)
                 val out = ByteArrayOutputStream()
                 var i = 0
                 while (i < rawBytes.size) {
@@ -81,7 +86,7 @@ private fun email(raw: String, files:MutableList<PreviewPart>, complete:Boolean,
                     if (hex == null) out.write(rawBytes[i++].toInt())
                     else { out.write(hex); i+=3 }
                 }
-                out.toByteArray().decodeToString()
+                String(out.toByteArray(), charset)
             }
             else -> content
         }

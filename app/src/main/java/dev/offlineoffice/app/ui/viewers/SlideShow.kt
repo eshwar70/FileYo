@@ -65,6 +65,17 @@ internal fun SlideShow(session: OfficeSession, close: () -> Unit) {
     fun move(step:Int) {
         if(count > 0) page = (page + step).coerceIn(0,count-1)
     }
+    DisposableEffect(session) {
+        onDispose {
+            animation?.cancel()
+            val prev = previous
+            val curr = frame?.second
+            previous = null
+            frame = null
+            if (prev != null && !prev.isRecycled) prev.recycle()
+            if (curr != null && curr !== prev && !curr.isRecycled) curr.recycle()
+        }
+    }
     LaunchedEffect(session) {
         val file = File(context.cacheDir,"slides-${java.util.UUID.randomUUID()}.pdf")
         var renderer: PdfRenderer? = null
@@ -101,14 +112,30 @@ internal fun SlideShow(session: OfficeSession, close: () -> Unit) {
                 if(page!=index){image.recycle();return@collect}
                 animation?.cancelAndJoin()
                 val cue=media.getOrNull(index)
+                val oldPrevious=previous
                 val old=frame?.second
                 val transition=animate && old!=null && cue?.effect in setOf("fade","dissolve","push","wipe","cover")
                 previous=if(transition)old else null
                 phase.snapTo(if(transition)0f else 1f)
                 frame=index to image
+                val toRecycle=buildList {
+                    if (oldPrevious != null && oldPrevious !== previous && oldPrevious !== image) add(oldPrevious)
+                    if (!transition && old != null && old !== image && old !== oldPrevious) add(old)
+                }
+                if (toRecycle.isNotEmpty()) {
+                    scope.launch {
+                        withFrameNanos { }
+                        toRecycle.forEach { if (!it.isRecycled) it.recycle() }
+                    }
+                }
                 if(transition && cue!=null)animation=scope.launch {
                     phase.animateTo(1f,tween(cue.duration))
+                    val done=previous
                     previous=null
+                    if (done != null && done !== frame?.second) {
+                        withFrameNanos { }
+                        if (!done.isRecycled) done.recycle()
+                    }
                 }
             }
         } catch (e: CancellationException) {

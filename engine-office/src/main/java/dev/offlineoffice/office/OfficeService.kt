@@ -18,6 +18,7 @@ import java.io.File
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 
 /**
@@ -78,14 +79,27 @@ class OfficeService : Service() {
             }
             P.FIND_CLEAR -> document?.clearFind()
             P.GET_SELECTION -> selection(msg.arg1)
-            P.EXPORT_FILE -> exportFile(msg.arg1, File(checkNotNull(msg.data.getString(P.KEY_PATH))))
+            P.EXPORT_FILE -> {
+                val path = msg.data.getString(P.KEY_PATH)
+                if (path.isNullOrBlank()) {
+                    send(P.EXPORTED, arg1 = msg.arg1, data = messageBundle("Missing export path"))
+                } else {
+                    exportFile(msg.arg1, File(path))
+                }
+            }
         }
     }
 
     private fun open(replyTo: Messenger, data: Bundle) {
         check(document == null) { "This process already holds a document" }
         client = replyTo
-        val doc = OfficeDocument(this, File(checkNotNull(data.getString(P.KEY_PATH))))
+        val path = data.getString(P.KEY_PATH)
+        if (path.isNullOrBlank()) {
+            send(P.STATE, arg1 = P.STATE_FAILED, data = messageBundle("Missing document path"))
+            send(P.OPENED, arg1 = Process.myPid())
+            return
+        }
+        val doc = OfficeDocument(this, File(path))
         document = doc
         scope.launch {
             doc.state.collect { state ->
@@ -161,6 +175,12 @@ class OfficeService : Service() {
         host = null
         hostToken = null
         hostDisplay = -1
+    }
+
+    override fun onDestroy() {
+        scope.cancel()
+        releaseHost()
+        super.onDestroy()
     }
 
     private fun save(requestId: Int) {

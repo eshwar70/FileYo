@@ -36,6 +36,10 @@ import kotlinx.coroutines.*
         } catch(e:CancellationException){throw e}
         catch(_:Exception){error="Page unavailable."}
     }
+    DisposableEffect(bitmap) {
+        val current = bitmap
+        onDispose { current?.recycle() }
+    }
     AlertDialog(onDismissRequest={if(!busy)close()},title={Text("Create form · page ${page+1}")},
         text={Column(Modifier.verticalScroll(rememberScrollState()),verticalArrangement=Arrangement.spacedBy(6.dp)){
             Text("Drag to add up to 30 inputs. Saves just this page as a new PDF with a picture background. Existing fields and links become static.",style=MaterialTheme.typography.bodySmall)

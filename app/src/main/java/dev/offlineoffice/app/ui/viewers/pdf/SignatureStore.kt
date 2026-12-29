@@ -54,7 +54,12 @@ class SignatureStore(context: Context) {
                 decoder.setTargetSize((info.size.width * s).toInt().coerceAtLeast(1), (info.size.height * s).toInt().coerceAtLeast(1))
             }
         }
-        val bitmap = clearBackground(decoded.copy(Bitmap.Config.ARGB_8888, true))
+        val mutable = decoded.copy(Bitmap.Config.ARGB_8888, true) ?: run {
+            decoded.recycle()
+            error("Could not copy image")
+        }
+        if (mutable !== decoded) decoded.recycle()
+        val bitmap = clearBackground(mutable)
         write(JSONObject().put("image", true), bitmap, initials)
     }
 

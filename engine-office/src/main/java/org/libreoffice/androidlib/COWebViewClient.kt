@@ -16,7 +16,10 @@ import java.io.InputStream
  * blocks everything that would leave the device. The glue's native `getEmbeddedMediaPath`
  * is bound to this class name.
  */
-class COWebViewClient internal constructor(private val socket: FakeSocket) : WebViewClient() {
+class COWebViewClient internal constructor(
+    private val socket: FakeSocket,
+    private val allowedRoots: List<File> = emptyList(),
+) : WebViewClient() {
 
     override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
         val url = request.url
@@ -54,7 +57,13 @@ class COWebViewClient internal constructor(private val socket: FakeSocket) : Web
             ?: return response(404, "Not Found", ByteArray(0))
         val media = getEmbeddedMediaPath(tag).takeIf { it.isNotEmpty() }?.let(::File)
         if (media == null || !media.isFile) return response(404, "Not Found", ByteArray(0))
-        return response(200, "OK", media.inputStream(), media.length())
+        val canonical = runCatching { media.canonicalFile }.getOrNull() ?: return response(403, "Forbidden", ByteArray(0))
+        if (allowedRoots.isNotEmpty() && allowedRoots.none { root ->
+                val canonicalRoot = runCatching { root.canonicalFile }.getOrNull() ?: return@none false
+                canonical.path.startsWith(canonicalRoot.path + File.separator) || canonical == canonicalRoot
+            }
+        ) return response(403, "Forbidden", ByteArray(0))
+        return response(200, "OK", canonical.inputStream(), canonical.length())
     }
 
     private external fun getEmbeddedMediaPath(tag: String): String
