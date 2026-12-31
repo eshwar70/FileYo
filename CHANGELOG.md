@@ -1,5 +1,11 @@
 # FileYo changes
 
+## 3.2.7 · Build 37
+
+Refreshed the app with a **Warm Slate Blue AMOLED** dark theme and a **Samsung One UI 7** light palette, an uninterrupted bottom navigation pill with a detached `+` orb, a finger-tracking **Convert** carousel with Version A file-type icons, a grouped **Tool Hub**, a cleaner **Settings** screen preserving all real settings and the existing theme wipe animation, and a collapsible **PDF page scrubber**.
+
+Reduced APK size by tightening R8 ProGuard keep rules so unused code in `dev.offlineoffice.app.**` can be shrunk and optimized, and switching `scripts/pack-office.sh` to `xz` LZMA2 `preset=9e` (identical decompressed output with a smaller `.xz` payload).
+
 ## 3.2.6 · Build 36
 
 Added **Lock file (protect)** under **Tools → Lock file (protect)** to apply read-only editing protection to unencrypted Word, Excel, and PowerPoint OOXML files with an optional SHA-512 password hash. Always saves a new `<name> (locked).<ext>` copy, leaving the original untouched.

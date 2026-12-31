@@ -44,50 +44,49 @@ fun AppTheme(dark: Boolean = isSystemInDarkTheme(), amoled:Boolean=LocalAmoled.c
 
 // Avoid Material elevation overlays tinting black backgrounds on OLED panels.
 internal val amoledColors = darkColorScheme(
-        primary = Color(0xff87E2C9), onPrimary = Color(0xff00382f),
-        primaryContainer = Color(0xff164d44), onPrimaryContainer = Color(0xffa1f4df),
+        primary = Color(0xffA6BDD4), onPrimary = Color(0xff101D2B),
+        primaryContainer = Color(0xff172432), onPrimaryContainer = Color(0xffCBD9E8),
         surface = Color.Black, background = Color.Black, surfaceTint = Color.Black,
         surfaceBright = Color.Black, surfaceDim = Color.Black,
         surfaceContainerLowest = Color.Black, surfaceContainerLow = Color.Black,
         surfaceContainer = Color.Black, surfaceContainerHigh = Color.Black,
         surfaceContainerHighest = Color.Black, surfaceVariant = Color.Black,
-        onSurface = Color(0xffE7EEEC), onBackground = Color(0xffE7EEEC),
-        onSurfaceVariant = Color(0xffB4C7C0),
-        secondary=Color(0xffB9CEFA),onSecondary=Color(0xff182E50),
-        secondaryContainer=Color(0xff263958),onSecondaryContainer=Color(0xffDBE6FF),
-        tertiary=Color(0xffE0C0ED),onTertiary=Color(0xff41234D),
-        tertiaryContainer=Color(0xff4A3158),onTertiaryContainer=Color(0xffF4E1FF),
-        error=Color(0xffFFB9AF),onError=Color(0xff5B190F),
-        inverseSurface=Color(0xffE3ECE9),inverseOnSurface=Color(0xff122722),inversePrimary=Color(0xff006B58),
-        outlineVariant = Color(0xff34443f), outline = Color(0xff80938e),
+        onSurface = Color(0xffE3E8EE), onBackground = Color(0xffE3E8EE),
+        onSurfaceVariant = Color(0xff95A3B2),
+        secondary=Color(0xffB9C6D6),onSecondary=Color(0xff1B2836),
+        secondaryContainer=Color(0xff1E2A36),onSecondaryContainer=Color(0xffD4DEE9),
+        tertiary=Color(0xffC8BFD6),onTertiary=Color(0xff2B2238),
+        tertiaryContainer=Color(0xff2A2434),onTertiaryContainer=Color(0xffE2DCEB),
+        error=Color(0xffFFB4AB),onError=Color(0xff5B190F),
+        inverseSurface=Color(0xffE3E8EE),inverseOnSurface=Color(0xff16212C),inversePrimary=Color(0xff3A5470),
+        outlineVariant = Color(0xff232B34), outline = Color(0xff6D7C8B),
     )
 
 internal val darkColors=amoledColors.copy(
-    primary=Color(0xff8ADBC5),onSurface=Color(0xffE6EFEC),onBackground=Color(0xffE6EFEC),
-    surface=Color(0xff141A1C),background=Color(0xff141A1C),
-    surfaceDim=Color(0xff10191E),surfaceBright=Color(0xff344449),
-    surfaceContainerLowest=Color(0xff0E171B),surfaceContainerLow=Color(0xff19262B),
-    surfaceContainer=Color(0xff1E2D32),surfaceContainerHigh=Color(0xff26363B),
-    surfaceContainerHighest=Color(0xff304046),surfaceVariant=Color(0xff29393E),
-    outlineVariant=Color(0xff43555C),outline=Color(0xff90A5AD),surfaceTint=Color(0xff99E4CF)
+    surface=Color(0xff11161B),background=Color(0xff11161B),
+    surfaceDim=Color(0xff0D1216),surfaceBright=Color(0xff313A44),
+    surfaceContainerLowest=Color(0xff0C1014),surfaceContainerLow=Color(0xff161C22),
+    surfaceContainer=Color(0xff1B2229),surfaceContainerHigh=Color(0xff222B34),
+    surfaceContainerHighest=Color(0xff2B3540),surfaceVariant=Color(0xff252F38),
+    outlineVariant=Color(0xff38434F),outline=Color(0xff7E8E9E),surfaceTint=Color(0xffA6BDD4)
 )
 
 internal val lightColors = lightColorScheme(
         primary = Color(0xff006B58), onPrimary = Color.White,
-        primaryContainer = Color(0xffd2f6eb), onPrimaryContainer = Color(0xff004539),
-        surface = Color(0xffF8FAF9), background = Color(0xffF8FAF9),
+        primaryContainer = Color(0xffD2F6EB), onPrimaryContainer = Color(0xff004539),
+        surface = Color(0xffF3F5F4), background = Color(0xffF3F5F4),
         onSurface = Color(0xff182724), onBackground = Color(0xff182724),
-        onSurfaceVariant = Color(0xff586965), surfaceContainerLow = Color(0xfff1f5f2),
-        surfaceContainer = Color(0xffe9f1ee), surfaceVariant = Color(0xffe8f0ec),
-        surfaceContainerLowest=Color.White,surfaceContainerHigh=Color(0xffE4EEEA),
-        surfaceContainerHighest=Color(0xffDCE8E4), surfaceTint=Color(0xff006B58),
+        onSurfaceVariant = Color(0xff586965), surfaceContainerLow = Color(0xffEEF2F0),
+        surfaceContainer = Color(0xffE8EEEC), surfaceVariant = Color(0xffE6ECE9),
+        surfaceContainerLowest=Color.White,surfaceContainerHigh=Color(0xffE2EAE6),
+        surfaceContainerHighest=Color(0xffDCE5E1), surfaceTint=Color(0xff006B58),
         secondary=Color(0xff405980),onSecondary=Color.White,
         secondaryContainer = Color(0xffDEE9FF), onSecondaryContainer = Color(0xff193454),
         tertiary=Color(0xff6F487D),onTertiary=Color.White,
         tertiaryContainer=Color(0xffF3E2FE),onTertiaryContainer=Color(0xff42274B),
         error=Color(0xffA63A32),onError=Color.White,
         inverseSurface=Color(0xff1B302B),inverseOnSurface=Color(0xffEEF9F5),inversePrimary=Color(0xff99E4CF),
-        outlineVariant = Color(0xffdbe5df), outline = Color(0xff72867e),
+        outlineVariant = Color(0xffE2E9E5), outline = Color(0xff72867E),
     )
 
 val DocumentKind.icon: ImageVector

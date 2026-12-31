@@ -133,9 +133,19 @@ fun AppRoot(
     var showConvert by remember { mutableStateOf(false) }
     var success by remember{mutableStateOf(0)}
     LaunchedEffect(confirmedSave){if(confirmedSave>0)success++}
-    ConvertFiles(tabs, showConvert, { showConvert = false }, onMessage){success++}
     var showNewFile by remember { mutableStateOf(false) }
     var newOrigin by remember { mutableStateOf(androidx.compose.ui.geometry.Rect.Zero) }
+    ConvertFiles(
+        tabs = tabs,
+        show = showConvert,
+        dismiss = { showConvert = false },
+        message = onMessage,
+        savedCopy = { success++ },
+        onHome = { showConvert = false; showHome = true },
+        onOpen = { showConvert = false; onOpen() },
+        onTools = { showConvert = false; showTools = true },
+        onNew = { showConvert = false; showNewFile = true },
+    )
     var pageImagesFor by remember { mutableStateOf<PdfSession?>(null) }
     var showLicenses by remember { mutableStateOf(false) }
     var showSettings by remember { mutableStateOf(false) }

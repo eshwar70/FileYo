@@ -6,12 +6,16 @@ import dev.offlineoffice.app.session.ScanFit
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.calculateCentroid
 import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -24,13 +28,16 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -73,6 +80,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -91,6 +99,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import dev.offlineoffice.app.session.PdfSession
@@ -101,8 +110,12 @@ import dev.offlineoffice.app.ui.openExternalLink
 import dev.offlineoffice.app.text.WordCounter
 import dev.offlineoffice.pdf.AnnotType
 import dev.offlineoffice.pdf.FormType
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 
 /**
  * The PDF viewer: continuous pages with pinch/button zoom and sharp re-rendering, thumbnails,
@@ -276,20 +289,7 @@ fun PdfViewer(session: PdfSession, onRemoveLock: (() -> Unit)? = null) {
             state.drawTool?.let { tool ->
                 Box(Modifier.align(Alignment.TopCenter).padding(8.dp)) { DrawBar(state, tool) }
             }
-            PdfScrollThumb(state, listState, viewport.height, Modifier.align(Alignment.TopEnd))
-            Surface(
-                Modifier.align(Alignment.BottomEnd).padding(12.dp),
-                shape = MaterialTheme.shapes.small,
-                color = MaterialTheme.colorScheme.inverseSurface.copy(alpha = 0.8f),
-            ) {
-                val pageCount = session.pageSizes.size
-                Text(
-                    if (pageCount == 0) "0 / 0" else "${listState.firstVisibleItemIndex + 1} / $pageCount",
-                    Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                    color = MaterialTheme.colorScheme.inverseOnSurface,
-                    style = MaterialTheme.typography.labelMedium,
-                )
-            }
+            PdfMiniPageScrubber(state, listState, viewport.height, Modifier.align(Alignment.TopEnd))
         }
     }
 
@@ -311,6 +311,142 @@ fun PdfViewer(session: PdfSession, onRemoveLock: (() -> Unit)? = null) {
             onPick = { bitmap, initials -> showSignatures = false; state.placeSignature(bitmap, initials) },
             onMessage = onMessage,
         )
+    }
+}
+
+/**
+ * Collapsible right-edge mini page scrubber pill: shows "page / total" while scrolling,
+ * dragging, or briefly on multi-page PDFs, fades smoothly out when idle, and lets the user
+ * drag vertically along the right edge to jump quickly to any page.
+ */
+@Composable
+private fun PdfMiniPageScrubber(
+    state: PdfViewerState,
+    listState: LazyListState,
+    trackHeightPx: Int,
+    modifier: Modifier = Modifier,
+) {
+    val pages = state.session.pageSizes.size
+    if (pages <= 0) return
+
+    val scale = state.scale
+    val spacing = state.paddingPx
+    val tops = remember(scale, spacing, pages) {
+        FloatArray(pages + 1).also { t ->
+            t[0] = spacing
+            for (i in 0 until pages) t[i + 1] = t[i] + state.pageHeightPx(i, scale) + spacing
+        }
+    }
+    val scrollRange = (tops[pages] - trackHeightPx).coerceAtLeast(0f)
+
+    val density = LocalDensity.current
+    val pillHeightPx = with(density) { 40.dp.toPx() }
+    val verticalPadPx = with(density) { 12.dp.toPx() }
+    val travel = (trackHeightPx - pillHeightPx - verticalPadPx * 2f).coerceAtLeast(1f)
+
+    var dragging by remember { mutableStateOf(false) }
+    var dragFraction by remember { mutableStateOf<Float?>(null) }
+    var expanded by remember(pages) { mutableStateOf(pages > 1) }
+
+    val scrolled = (tops[listState.firstVisibleItemIndex.coerceIn(0, pages - 1)] - spacing +
+        listState.firstVisibleItemScrollOffset).coerceAtLeast(0f)
+    val fraction = dragFraction ?: when {
+        scrollRange > 0f -> (scrolled / scrollRange).coerceIn(0f, 1f)
+        pages > 1 -> (listState.firstVisibleItemIndex.toFloat() / (pages - 1)).coerceIn(0f, 1f)
+        else -> 0f
+    }
+    val currentFraction by rememberUpdatedState(fraction)
+
+    fun anchorFor(f: Float): Pair<Int, Int> {
+        if (scrollRange <= 0f) {
+            return (f * (pages - 1)).roundToInt().coerceIn(0, pages - 1) to 0
+        }
+        val y = f * scrollRange + spacing
+        var lo = 0
+        var hi = pages - 1
+        while (lo < hi) {
+            val mid = (lo + hi + 1) / 2
+            if (tops[mid] <= y) lo = mid else hi = mid - 1
+        }
+        return lo to (y - tops[lo]).roundToInt().coerceAtLeast(0)
+    }
+
+    LaunchedEffect(listState, pages) {
+        snapshotFlow { listState.isScrollInProgress || dragging }.collectLatest { active ->
+            if (active) {
+                expanded = true
+            } else {
+                delay(1800)
+                expanded = false
+            }
+        }
+    }
+    LaunchedEffect(listState, tops, scrollRange) {
+        snapshotFlow { dragFraction }.filterNotNull().collectLatest { f ->
+            val (index, offset) = anchorFor(f)
+            listState.scrollToItem(index, offset)
+        }
+    }
+
+    val displayedPage = if (dragging) anchorFor(fraction).first + 1 else (listState.firstVisibleItemIndex + 1).coerceIn(1, pages)
+    val offsetY = (verticalPadPx + fraction * travel).roundToInt()
+
+    Box(modifier.fillMaxHeight()) {
+        Row(
+            modifier = Modifier
+                .offset { IntOffset(0, offsetY) }
+                .padding(end = 6.dp)
+                .pointerInput(travel, tops, pages, scrollRange) {
+                    if (pages <= 1) return@pointerInput
+                    var start = 0f
+                    var moved = 0f
+                    detectVerticalDragGestures(
+                        onDragStart = { dragging = true; expanded = true; start = currentFraction; moved = 0f },
+                        onDragEnd = { dragging = false; dragFraction = null },
+                        onDragCancel = { dragging = false; dragFraction = null },
+                    ) { change, dy ->
+                        change.consume()
+                        moved += dy
+                        dragFraction = (start + moved / travel).coerceIn(0f, 1f)
+                    }
+                },
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            AnimatedVisibility(
+                visible = expanded || dragging,
+                enter = fadeIn(),
+                exit = fadeOut(),
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(999.dp),
+                    color = MaterialTheme.colorScheme.inverseSurface.copy(alpha = if (dragging) 0.96f else 0.84f),
+                    shadowElevation = if (dragging) 6.dp else 2.dp,
+                ) {
+                    Text(
+                        "$displayedPage / $pages",
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                        color = MaterialTheme.colorScheme.inverseOnSurface,
+                        style = MaterialTheme.typography.labelMedium,
+                    )
+                }
+            }
+            if (pages > 1) {
+                Surface(
+                    modifier = Modifier
+                        .size(width = if (dragging) 8.dp else 5.dp, height = 40.dp)
+                        .clickable { expanded = !expanded },
+                    shape = RoundedCornerShape(999.dp),
+                    color = MaterialTheme.colorScheme.primary.copy(
+                        alpha = when {
+                            dragging -> 1f
+                            expanded -> 0.82f
+                            else -> 0.36f
+                        },
+                    ),
+                ) {}
+            }
+        }
     }
 }
 

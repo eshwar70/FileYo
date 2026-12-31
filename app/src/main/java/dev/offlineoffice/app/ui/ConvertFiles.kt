@@ -54,7 +54,17 @@ internal fun ConvertShortcut(onClick: () -> Unit) {
 
 /** Hosted above the tab content so opening Office doesn't cancel the conversion. */
 @Composable
-internal fun ConvertFiles(tabs: TabManager, show: Boolean, dismiss: () -> Unit, message: (String) -> Unit, savedCopy:()->Unit) {
+internal fun ConvertFiles(
+    tabs: TabManager,
+    show: Boolean,
+    dismiss: () -> Unit,
+    message: (String) -> Unit,
+    savedCopy: () -> Unit,
+    onHome: (() -> Unit)? = null,
+    onOpen: (() -> Unit)? = null,
+    onTools: (() -> Unit)? = null,
+    onNew: (() -> Unit)? = null,
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var kind by rememberSaveable { mutableStateOf(Conversion.IMAGE_PDF) }
@@ -272,12 +282,19 @@ internal fun ConvertFiles(tabs: TabManager, show: Boolean, dismiss: () -> Unit, 
             else filePicker.launch(arrayOf("application/pdf","application/x-pdf"))
         }){Text("Choose files")}},dismissButton={TextButton(onClick={setup=false}){Text("Cancel")}})
     }
-    if (show) ConversionPages(dismiss,office={source->
-        kind=Conversion.OFFICE_PDF
-        options=TableImport()
-        dismiss()
-        filePicker.launch(source.mimeTypes.toTypedArray())
-    }) { option ->
+    if (show) ConversionPages(
+        close = dismiss,
+        office = { source ->
+            kind = Conversion.OFFICE_PDF
+            options = TableImport()
+            dismiss()
+            filePicker.launch(source.mimeTypes.toTypedArray())
+        },
+        onHome = onHome,
+        onOpen = onOpen,
+        onTools = onTools,
+        onNew = onNew,
+    ) { option ->
                         kind = option
                         options=TableImport()
                         dismiss()

@@ -1,19 +1,42 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package dev.offlineoffice.app.ui
 
-import androidx.compose.animation.core.tween
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.*
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Star
-import androidx.compose.material.icons.outlined.StarOutline
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.Article
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.Description
+import androidx.compose.material.icons.outlined.FolderOpen
+import androidx.compose.material.icons.outlined.GridOn
+import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.Image
+import androidx.compose.material.icons.outlined.PictureAsPdf
+import androidx.compose.material.icons.outlined.Slideshow
+import androidx.compose.material.icons.outlined.StarOutline
+import androidx.compose.material.icons.outlined.TableChart
+import androidx.compose.material.icons.outlined.TextSnippet
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.text
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -23,9 +46,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import dev.offlineoffice.app.doc.DocumentKind
 import androidx.compose.foundation.pager.*
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -43,14 +63,79 @@ internal enum class Destination(val title:String,val suffix:String) {
     val choices get()=Conversion.entries.filter{it.extension==suffix}
 }
 
-@Composable internal fun ConversionPages(close:()->Unit, office:((DocumentKind)->Unit)?=null, choose:(Conversion)->Unit){
+private data class SourceIconStyle(val icon: ImageVector, val tile: Color, val ink: Color)
+
+private data class MixCCardStyle(
+    val accent: Color,
+    val lightSurface: Color,
+)
+
+private fun Destination.mixCStyle(dark: Boolean): MixCCardStyle = when (this) {
+    Destination.PDF -> MixCCardStyle(
+        accent = if (dark) Color(0xFFA8B8C8) else Color(0xFF4A6075),
+        lightSurface = Color(0xFFF2F5F8),
+    )
+    Destination.EXCEL -> MixCCardStyle(
+        accent = if (dark) Color(0xFF9EC4B8) else Color(0xFF1E735A),
+        lightSurface = Color(0xFFF1F7F4),
+    )
+    Destination.WORD, Destination.PNG -> MixCCardStyle(
+        accent = if (dark) Color(0xFFA6BDD4) else Color(0xFF335A84),
+        lightSurface = Color(0xFFF1F5FA),
+    )
+    Destination.SLIDES, Destination.JPG -> MixCCardStyle(
+        accent = if (dark) Color(0xFFB4BFC9) else Color(0xFF586978),
+        lightSurface = Color(0xFFF3F5F7),
+    )
+    Destination.CSV -> MixCCardStyle(
+        accent = if (dark) Color(0xFF99BFC2) else Color(0xFF2D6E73),
+        lightSurface = Color(0xFFF0F6F6),
+    )
+    Destination.TEXT -> MixCCardStyle(
+        accent = if (dark) Color(0xFFB3ADC4) else Color(0xFF5D5475),
+        lightSurface = Color(0xFFF4F3F7),
+    )
+}
+
+private fun sourceIconStyle(source: String, dark: Boolean, amoled: Boolean): SourceIconStyle {
+    val (icon, ink) = when (source) {
+        "Word", "DOC or ODT" -> Icons.Outlined.Description to (if (dark) Color(0xFFA6BDD4) else Color(0xFF335A84))
+        "Excel", "XLS or ODS" -> Icons.Outlined.TableChart to (if (dark) Color(0xFF9EC4B8) else Color(0xFF1E735A))
+        "CSV or TSV", "JSON" -> Icons.Outlined.GridOn to (if (dark) Color(0xFF99BFC2) else Color(0xFF2D6E73))
+        "PowerPoint", "PPT or ODP" -> Icons.Outlined.Slideshow to (if (dark) Color(0xFFB4BFC9) else Color(0xFF586978))
+        "PDF" -> Icons.Outlined.PictureAsPdf to (if (dark) Color(0xFFA8B8C8) else Color(0xFF4A6075))
+        "Images" -> Icons.Outlined.Image to (if (dark) Color(0xFF99BFC2) else Color(0xFF2D6E73))
+        "EPUB" -> Icons.AutoMirrored.Outlined.Article to (if (dark) Color(0xFFB3ADC4) else Color(0xFF5D5475))
+        "Markdown" -> Icons.AutoMirrored.Outlined.Article to (if (dark) Color(0xFF9EB0B8) else Color(0xFF52656B))
+        else -> Icons.Outlined.TextSnippet to (if (dark) Color(0xFF9EB0B8) else Color(0xFF52656B))
+    }
+    val tile = ink.copy(alpha = if (amoled) 0.14f else if (dark) 0.16f else 0.11f)
+    return SourceIconStyle(icon = icon, tile = tile, ink = ink)
+}
+
+@Composable internal fun ConversionPages(
+    close: () -> Unit,
+    office: ((DocumentKind) -> Unit)? = null,
+    onHome: (() -> Unit)? = null,
+    onOpen: (() -> Unit)? = null,
+    onTools: (() -> Unit)? = null,
+    onNew: (() -> Unit)? = null,
+    choose: (Conversion) -> Unit,
+){
     val pages=Destination.entries
     // Always land in the middle copy with one real neighbor on either side.
     val middle=pages.size*500
     val pager=rememberPagerState(initialPage=middle,pageCount={middle*2})
     val reduced=!feedbackMotionEnabled()
-    val duration=if(reduced)0 else LocalStyle.current.ms(230)
-    val motion=tween<Float>(duration)
+    val snapSpec=remember(reduced){
+        if(reduced) snap<Float>() else spring(dampingRatio=0.80f,stiffness=Spring.StiffnessMediumLow)
+    }
+    val flingBehavior=PagerDefaults.flingBehavior(
+        state=pager,
+        pagerSnapDistance=PagerSnapDistance.atMost(1),
+        snapAnimationSpec=snapSpec,
+        snapPositionalThreshold=0.25f,
+    )
     // Cache a few blur radii instead of allocating a full render effect per frame.
     val density=androidx.compose.ui.platform.LocalDensity.current.density
     val blur=remember(density,reduced){
@@ -62,20 +147,20 @@ internal enum class Destination(val title:String,val suffix:String) {
     var settling by remember { mutableStateOf<kotlinx.coroutines.Job?>(null) }
     val scope=rememberCoroutineScope()
     val dark=LocalDarkTheme.current
-    var requested by remember{mutableIntStateOf(middle)}
     fun settle(index:Int){
         settling?.cancel()
-        requested=index.coerceIn(0,middle*2-1)
+        val target=index.coerceIn(0,middle*2-1)
         settling=scope.launch {
-            pager.animateScrollToPage(requested,animationSpec=motion)
-            if(index<pages.size || index>=middle*2-pages.size){
-                pager.scrollToPage(middle+index%pages.size)
+            pager.animateScrollToPage(target,animationSpec=snapSpec)
+            if(target<pages.size || target>=middle*2-pages.size){
+                pager.scrollToPage(middle+Math.floorMod(target,pages.size))
             }
         }
     }
-    fun stepPage(step:Int){
-        val base=if(settling?.isActive==true)requested else pager.currentPage
-        settle((base+step).coerceIn(pager.currentPage-2,pager.currentPage+2))
+    LaunchedEffect(pager.isScrollInProgress,pager.settledPage){
+        if(!pager.isScrollInProgress && (pager.settledPage<pages.size || pager.settledPage>=middle*2-pages.size)){
+            pager.scrollToPage(middle+Math.floorMod(pager.settledPage,pages.size))
+        }
     }
     val context=androidx.compose.ui.platform.LocalContext.current
     val prefs=remember(context){context.getSharedPreferences("imagePdf",android.content.Context.MODE_PRIVATE)}
@@ -111,9 +196,13 @@ internal enum class Destination(val title:String,val suffix:String) {
             LazyColumn(Modifier.weight(1f).fillMaxWidth(),contentPadding=PaddingValues(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){
                 if(results.isEmpty())item{Text("No matching conversions")}
                 for(choice in results)item(key=choice.name){
+                    val iconStyle=sourceIconStyle(choice.label.substringBefore(" to "),dark,LocalAmoled.current)
                     OutlinedCard(onClick={choose(choice)},modifier=Modifier.fillMaxWidth()){
-                        Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){
-                        Column(Modifier.weight(1f).padding(16.dp)){
+                        Row(Modifier.fillMaxWidth().padding(start=14.dp),verticalAlignment=Alignment.CenterVertically){
+                        Box(Modifier.size(38.dp).background(iconStyle.tile,RoundedCornerShape(11.dp)),contentAlignment=Alignment.Center){
+                            Icon(iconStyle.icon,null,modifier=Modifier.size(20.dp),tint=iconStyle.ink)
+                        }
+                        Column(Modifier.weight(1f).padding(14.dp)){
                             Text(choice.label,style=MaterialTheme.typography.titleMedium)
                             Text(choice.hint,style=MaterialTheme.typography.bodySmall)
                         }
@@ -130,69 +219,48 @@ internal enum class Destination(val title:String,val suffix:String) {
             }
         }else{
         val rtl=androidx.compose.ui.platform.LocalLayoutDirection.current==androidx.compose.ui.unit.LayoutDirection.Rtl
-        // One horizontal gesture moves at most one card. Let vertical movement scroll the list.
-        Box(Modifier.fillMaxWidth().weight(1f).clipToBounds().pointerInput(pager,rtl,duration){
-            var start=0
-            var distance=0f
-            detectHorizontalDragGestures(
-                onDragStart={
-                    settling?.cancel()
-                    start=pager.currentPage
-                    // Re-grabbing during a snap begins at the visible position.
-                    distance=pager.currentPageOffsetFraction*pager.layoutInfo.pageSize
-                },
-                onDragCancel={settle(start)},
-                onDragEnd={settle(start+when{
-                    distance>size.width*.19f->1
-                    distance< -size.width*.19f-> -1
-                    else->0
-                })}
-            ){change,delta->
-                change.consume()
-                val step=if(rtl)delta else -delta
-                val limit=pager.layoutInfo.pageSize.toFloat()
-                val next=(distance+step).coerceIn(-limit,limit)
-                distance+=pager.dispatchRawDelta(next-distance)
-            }
-        }){
-        HorizontalPager(pager,Modifier.fillMaxSize(),userScrollEnabled=false,
-            contentPadding=PaddingValues(horizontal=31.dp,vertical=12.dp),
+        // True 1:1 finger-tracking drag with a magnetic low-bounce spring snap.
+        Box(Modifier.fillMaxWidth().weight(1f)){
+        HorizontalPager(pager,Modifier.fillMaxSize(),
+            flingBehavior=flingBehavior,
+            contentPadding=PaddingValues(horizontal=30.dp,vertical=16.dp),
             beyondViewportPageCount=1){i->
-            val number=i%pages.size
+            val number=Math.floorMod(i,pages.size)
             val target=pages[number]
             val choices=remember(i){target.choices}
             val black=LocalAmoled.current
-            val hue=when(target){
-                Destination.PDF->Color(0xffaecfff)
-                Destination.EXCEL->Color(0xff99e4c9)
-                Destination.PNG, Destination.WORD->Color(0xffffc9a4)
-                Destination.TEXT->Color(0xffd1baff)
-                Destination.JPG, Destination.SLIDES->Color(0xffffc0d1)
-                Destination.CSV->Color(0xffd7eba4)
+            val mixC = target.mixCStyle(dark || black)
+            val accent = mixC.accent
+            val cardDark = dark || black
+            val cardBase = Color(0xFF090C0E)
+            val cardBrush = if (cardDark) {
+                Brush.verticalGradient(
+                    0f to accent.copy(alpha = 0.18f).compositeOver(cardBase),
+                    0.48f to cardBase,
+                    1f to cardBase,
+                )
+            } else {
+                Brush.verticalGradient(listOf(mixC.lightSurface, mixC.lightSurface))
             }
-            val (start,end)=when(target){
-                Destination.PDF -> if(black) Color(0xff1B3351) to Color(0xff000000) else if(dark) Color(0xff1B3351) to Color(0xff070C10) else Color(0xffEAF4F3) to Color(0xffFAFBFB)
-                Destination.EXCEL -> if(black) Color(0xff113C32) to Color(0xff000000) else if(dark) Color(0xff113C32) to Color(0xff070C10) else Color(0xffEAF4F3) to Color(0xffFAFBFB)
-                Destination.PNG, Destination.WORD -> if(black) Color(0xff402B22) to Color(0xff000000) else if(dark) Color(0xff402B22) to Color(0xff070C10) else Color(0xffEAF4F3) to Color(0xffFAFBFB)
-                Destination.TEXT -> if(black) Color(0xff312747) to Color(0xff000000) else if(dark) Color(0xff312747) to Color(0xff070C10) else Color(0xffEAF4F3) to Color(0xffFAFBFB)
-                Destination.JPG, Destination.SLIDES -> if(black) Color(0xff402632) to Color(0xff000000) else if(dark) Color(0xff402632) to Color(0xff070C10) else Color(0xffEAF4F3) to Color(0xffFAFBFB)
-                Destination.CSV -> if(black) Color(0xff2D391E) to Color(0xff000000) else if(dark) Color(0xff2D391E) to Color(0xff070C10) else Color(0xffEAF4F3) to Color(0xffFAFBFB)
-            }
-            val accent=if(dark)hue else MaterialTheme.colorScheme.primary
-            val shape=RoundedCornerShape(30.dp)
+            val cardBorderColor = accent.copy(alpha = if (cardDark) 0.28f else 0.22f)
+            val shape = RoundedCornerShape(30.dp)
             val active=pager.currentPage==i
-            Box(Modifier.fillMaxSize().zIndex(if(active)1f else 0f).graphicsLayer{
+            val rawOffset=pager.currentPage-i+pager.currentPageOffsetFraction
+            val zOrder=1f-abs(rawOffset).coerceIn(0f,1f)
+            Box(Modifier.fillMaxSize().zIndex(zOrder).graphicsLayer{
                 val offset=(pager.currentPage-i+pager.currentPageOffsetFraction).coerceIn(-1f,1f)
                 val depth=abs(offset)
-                scaleX=1f-.10f*depth
-                scaleY=1f-.17f*depth
-                translationX=offset*size.width*(if(rtl)-.095f else .095f)
-                translationY=depth*9.dp.toPx()
-                alpha=1f-.56f*depth
-                shadowElevation=(12f-9f*depth).dp.toPx()
+                scaleX=1f-.08f*depth
+                scaleY=1f-.14f*depth
+                translationX=offset*size.width*(if(rtl)-.075f else .075f)
+                translationY=depth*6.dp.toPx()
+                alpha=1f-.50f*depth
+                shadowElevation=if(cardDark)(12f-9f*depth).dp.toPx() else (6f-4.5f*depth).dp.toPx()
+                ambientShadowColor=if(cardDark)Color.Black else Color.Black.copy(alpha=0.14f)
+                spotShadowColor=if(cardDark)Color.Black else Color.Black.copy(alpha=0.16f)
                 this.shape=shape
-                renderEffect=if(depth>.20f && !reduced)blur[((depth-.2f)*5).toInt().coerceIn(0,3)] else null
-            }.clip(shape).background(Brush.verticalGradient(listOf(start,end))).border(1.dp,hue.copy(.46f),shape)
+                renderEffect=if(depth>.18f && !reduced)blur[((depth-.18f)*4.8f).toInt().coerceIn(0,3)] else null
+            }.clip(shape).background(cardBrush).border(1.dp,cardBorderColor,shape)
                 .then(if(active)Modifier else Modifier.clearAndSetSemantics{})){
                 LazyColumn(Modifier.fillMaxSize(),userScrollEnabled=active,
                     contentPadding=PaddingValues(horizontal=14.dp,vertical=18.dp),
@@ -204,7 +272,7 @@ internal enum class Destination(val title:String,val suffix:String) {
                                 Text("Create "+if(target==Destination.SLIDES)"Slides" else target.title,
                                     Modifier.semantics{heading()},style=MaterialTheme.typography.headlineMedium,fontWeight=FontWeight.Bold)
                             }
-                            Canvas(Modifier.size(48.dp).background(hue.copy(.18f),RoundedCornerShape(16.dp))){
+                            Canvas(Modifier.size(48.dp).background(accent.copy(alpha=if(cardDark)0.16f else 0.12f),RoundedCornerShape(16.dp))){
                                 val u=size.width/48f
                                 fun line(x:Int,y:Int,a:Int,b:Int)=drawLine(accent,Offset(x*u,y*u),Offset(a*u,b*u),2*u,StrokeCap.Round)
                                 line(24,11,24,30);line(17,23,24,30);line(31,23,24,30)
@@ -233,16 +301,44 @@ internal enum class Destination(val title:String,val suffix:String) {
                 })
         }
         }
-        Row(Modifier.fillMaxWidth().padding(horizontal=10.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.SpaceBetween){
-            val pos=pager.currentPage%pages.size
-            TextButton(onClick={stepPage(-1)}){Text("Back")}
-            Row(horizontalArrangement=Arrangement.spacedBy(5.dp)){
-                pages.indices.forEach{index->
-                    val width by animateDpAsState(if(pos==index)18.dp else 7.dp,tween(if(reduced)0 else 200),label="Output indicator")
-                    Box(Modifier.size(width,7.dp).background(if(pos==index)MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,RoundedCornerShape(4.dp)))
+        val pos = Math.floorMod(pager.currentPage, pages.size)
+        val currentAccent = pages[pos].mixCStyle(dark || LocalAmoled.current).accent
+        Row(
+            Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center
+        ){
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically){
+                pages.indices.forEach{ index ->
+                    val selected = pos == index
+                    val width by animateDpAsState(
+                        if(selected) 22.dp else 7.dp,
+                        if(reduced) snap() else spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMediumLow),
+                        label = "Output indicator"
+                    )
+                    Box(
+                        Modifier
+                            .size(width, 7.dp)
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(
+                                if(selected) currentAccent
+                                else currentAccent.copy(alpha = if (dark || LocalAmoled.current) 0.28f else 0.24f)
+                            )
+                    )
                 }
             }
-            TextButton(onClick={stepPage(1)}){Text("Next")}
+        }
+        Box(
+            Modifier.fillMaxWidth().padding(start = 18.dp, end = 18.dp, bottom = 14.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            ConvertBottomBar(
+                onHome = { (onHome ?: close)() },
+                onOpen = { (onOpen ?: close)() },
+                onConvert = { browse = false },
+                onTools = { (onTools ?: close)() },
+                onNew = { (onNew ?: close)() },
+            )
         }
        }
        }
@@ -255,23 +351,17 @@ internal enum class Destination(val title:String,val suffix:String) {
     val source=title.substringBefore(" to ")
     val destination=title.substringAfter(" to ").substringBefore(" · ")
     val variant=title.substringAfter(" · ","")
-    val kind=when(source){
-        "Word"->DocumentKind.WORD
-        "Excel","CSV or TSV"->DocumentKind.SPREADSHEET
-        "PowerPoint"->DocumentKind.PRESENTATION
-        "PDF"->DocumentKind.PDF
-        else->DocumentKind.TEXT
-    }
-    val format=formats.find{it.kind==kind}
     val dark=LocalDarkTheme.current
-    val ink=(if(dark)format?.tint else format?.ink)?:accent
+    val amoled=LocalAmoled.current
+    val iconStyle=sourceIconStyle(source,dark,amoled)
+    val rowDark = dark || amoled
     Surface(onClick=choose,enabled=active,interactionSource=press,modifier=Modifier.fillMaxWidth().pressSpring(press),
-        shape=RoundedCornerShape(18.dp),border=BorderStroke(1.dp,accent.copy(.10f)),
-        color=if(dark)Color(0xff090F15) else Color.White,contentColor=MaterialTheme.colorScheme.onSurface){
+        shape=RoundedCornerShape(18.dp),border=BorderStroke(1.dp,accent.copy(if(rowDark)0.16f else 0.14f)),
+        color=if(rowDark)Color(0xFF0E1317) else Color.White,contentColor=MaterialTheme.colorScheme.onSurface){
         Row(Modifier.heightIn(min=66.dp).padding(horizontal=14.dp,vertical=8.dp),verticalAlignment=Alignment.CenterVertically,
             horizontalArrangement=Arrangement.spacedBy(12.dp)){
-            Box(Modifier.size(38.dp).background(ink.copy(.1f),RoundedCornerShape(12.dp)),contentAlignment=Alignment.Center){
-                Icon(kind.icon,null,tint=ink)
+            Box(Modifier.size(40.dp).background(iconStyle.tile,RoundedCornerShape(12.dp)),contentAlignment=Alignment.Center){
+                Icon(iconStyle.icon,null,modifier=Modifier.size(20.dp),tint=iconStyle.ink)
             }
             Column(Modifier.weight(1f).clearAndSetSemantics{
                 text=AnnotatedString(title)
@@ -292,5 +382,159 @@ internal enum class Destination(val title:String,val suffix:String) {
                 for(y in listOf(3f,13f))drawLine(accent,Offset(side*u,y*u),Offset((16-side)*u,8*u),2*u,StrokeCap.Round)
             }
         }
+    }
+}
+
+@Composable
+private fun ConvertBottomBar(
+    onHome: () -> Unit,
+    onOpen: () -> Unit,
+    onConvert: () -> Unit,
+    onTools: () -> Unit,
+    onNew: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val amoled = LocalAmoled.current
+    val motion = feedbackMotionEnabled()
+    val pillColor = if (amoled) Color(0xFF0E1319) else colors.surfaceContainerLowest
+    val pillBorder = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = if (amoled) 0.9f else 0.75f))
+    val barHeight = 62.dp
+
+    Row(
+        modifier = Modifier.widthIn(max = 520.dp).fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Surface(
+            modifier = Modifier.weight(1f).height(barHeight),
+            shape = CircleShape,
+            color = pillColor,
+            shadowElevation = if (amoled) 0.dp else 8.dp,
+            border = pillBorder,
+        ) {
+            Row(
+                modifier = Modifier.fillMaxSize().padding(horizontal = 5.dp, vertical = 5.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                ConvertPillNavItem(
+                    label = "Home",
+                    active = false,
+                    motion = motion,
+                    onClick = onHome,
+                    modifier = Modifier.weight(1f),
+                ) { tint ->
+                    Icon(Icons.Outlined.Home, null, Modifier.size(21.dp), tint = tint)
+                }
+                ConvertPillNavItem(
+                    label = "Open",
+                    active = false,
+                    motion = motion,
+                    onClick = onOpen,
+                    modifier = Modifier.weight(1f),
+                ) { tint ->
+                    Icon(Icons.Outlined.FolderOpen, null, Modifier.size(20.dp), tint = tint)
+                }
+                ConvertPillNavItem(
+                    label = "Convert",
+                    active = true,
+                    motion = motion,
+                    onClick = onConvert,
+                    modifier = Modifier.weight(1f),
+                ) { tint ->
+                    Canvas(Modifier.size(19.dp)) {
+                        val u = size.width / 24f
+                        fun line(x: Int, y: Int, a: Int, b: Int) =
+                            drawLine(tint, Offset(x * u, y * u), Offset(a * u, b * u), 2 * u)
+                        line(2, 8, 21, 8); line(21, 8, 16, 3); line(22, 16, 3, 16); line(3, 16, 8, 21)
+                    }
+                }
+                ConvertPillNavItem(
+                    label = "Tools",
+                    active = false,
+                    motion = motion,
+                    onClick = onTools,
+                    modifier = Modifier.weight(1f),
+                ) { tint ->
+                    Canvas(Modifier.size(18.dp)) {
+                        val u = size.width / 24f
+                        for (x in listOf(2f, 14f)) for (y in listOf(2f, 14f))
+                            drawRect(tint, Offset(x * u, y * u), Size(8 * u, 8 * u), style = Stroke(2 * u))
+                    }
+                }
+            }
+        }
+
+        val fabPress = remember { MutableInteractionSource() }
+        Surface(
+            onClick = onNew,
+            interactionSource = fabPress,
+            modifier = Modifier
+                .size(barHeight)
+                .pressSpring(fabPress)
+                .semantics { contentDescription = "New file" },
+            shape = CircleShape,
+            color = colors.primary,
+            contentColor = colors.onPrimary,
+            shadowElevation = if (amoled) 0.dp else 8.dp,
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(Icons.Outlined.Add, null, Modifier.size(26.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun ConvertPillNavItem(
+    label: String,
+    active: Boolean,
+    motion: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    icon: @Composable (Color) -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val style = LocalStyle.current
+    val animMs = if (motion) style.ms(180) else 0
+    val bg by animateColorAsState(
+        targetValue = if (active) colors.primaryContainer else Color.Transparent,
+        animationSpec = tween(animMs),
+        label = "ConvertNavItemBg",
+    )
+    val contentColor by animateColorAsState(
+        targetValue = if (active) colors.onPrimaryContainer else colors.onSurfaceVariant,
+        animationSpec = tween(animMs),
+        label = "ConvertNavItemInk",
+    )
+    val press = remember { MutableInteractionSource() }
+    Column(
+        modifier = modifier
+            .fillMaxHeight()
+            .pressSpring(press)
+            .clip(CircleShape)
+            .background(bg)
+            .clickable(
+                interactionSource = press,
+                indication = null,
+                role = Role.Tab,
+                onClick = onClick,
+            )
+            .semantics {
+                if (active) stateDescription = "Selected"
+            },
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        icon(contentColor)
+        Spacer(Modifier.height(2.dp))
+        Text(
+            text = label,
+            fontSize = 11.sp,
+            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+            color = contentColor,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }

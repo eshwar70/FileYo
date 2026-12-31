@@ -12,6 +12,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
@@ -31,9 +32,19 @@ import kotlinx.coroutines.withContext
 internal fun PreferenceSwitch(label: String, detail: String, enabled: Boolean, set: (Boolean) -> Unit) {
     ListItem(
         modifier = Modifier.toggleable(value = enabled, role = Role.Switch, onValueChange = set),
+        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
         headlineContent = { Text(label) },
         supportingContent = { Text(detail) },
         trailingContent = { Switch(checked = enabled, onCheckedChange = null) },
+    )
+}
+
+@Composable
+private fun SavingHairline() {
+    HorizontalDivider(
+        modifier = Modifier.padding(horizontal = 16.dp),
+        thickness = 0.5.dp,
+        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
     )
 }
 
@@ -50,19 +61,29 @@ internal fun SavingPreferences(settings: Settings) {
     var copies by remember{mutableIntStateOf(prefs.getInt("keepVersions",5))}
     PreferenceSwitch("Version history", "Keep previous versions before in-place saves, up to 100 MiB total. Turning off keeps existing versions.", history, settings::setVersionHistory)
     if(history){
-        Text("Copies per file",Modifier.padding(horizontal=16.dp))
-        Row(Modifier.padding(horizontal=16.dp),horizontalArrangement=Arrangement.spacedBy(8.dp)){
-            for(n in listOf(1,3,5,10))FilterChip(copies==n,{copies=n;prefs.edit().putInt("keepVersions",n).apply()},{Text(n.toString())})
+        Column(Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp)) {
+            Text(
+                "Copies per file",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                for(n in listOf(1,3,5,10)) FilterChip(copies==n,{copies=n;prefs.edit().putInt("keepVersions",n).apply()},{Text(n.toString())})
+            }
         }
     }
+    SavingHairline()
     val privateMode by settings.privateMode.collectAsState()
     PreferenceSwitch("Private session","Hide task previews and skip history, versions and recent copies for newly opened files. Open tabs and recovery drafts remain until you close them. Existing history stays.",privateMode,settings::setPrivateMode)
-    Row(Modifier.padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    Row(Modifier.padding(horizontal = 8.dp, vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         TextButton(onClick = { show = true }) { Text("Saved versions") }
         TextButton(onClick = { confirmClear = true }) { Text("Clear saved versions") }
     }
+    SavingHairline()
     PreferenceSwitch("Timed text auto-save", "Write active text, Markdown and CSV edits to eligible originals at the recovery interval. Independent of auto-save on close.", timed, settings::setTimedText)
+    SavingHairline()
     ListItem(
+        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
         headlineContent = { Text("Recovery interval") },
         supportingContent = {
             Column {

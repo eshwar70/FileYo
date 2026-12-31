@@ -1,102 +1,94 @@
 # FileYo for Android
 
-Edit Word documents, spreadsheets, presentations and PDFs offline. Open a file from Android’s file picker, make your changes and save a copy. No FileYo account is required.
+Edit Word documents, spreadsheets, presentations, PDFs, Markdown, and CSV files **100% offline** — no account, no cloud, no internet permission, and no camera permission required. Open a file from Android's file picker, edit, convert, lock or unlock documents, and save safely on your device.
 
-**[Download FileYo 3.2.4 for ARM64](https://github.com/eshwar70/FileYo/releases/download/v3.2.4/FileYo-3.2.4-arm64-v8a.apk)** · Android 12 or later · 92.22 MB · Build 34
+**[FileYo 3.2.7 · Build 37](CHANGELOG.md)** · Android 12+ (`arm64-v8a`) · `87.38 MB` · SHA-256 `dc34af3ef8161e68220ff7d77d916bae18635c70e7c8799a95320c6c4b8fe04b`
 
-[Release notes](https://github.com/eshwar70/FileYo/releases/tag/v3.2.4) · [Installation](#install-or-update) · [User guide](Guide.md) · [Changelog](CHANGELOG.md)
+[What's New](#whats-new-in-327) · [Screenshots](#screenshots) · [Features](#features) · [Install or Update](#install-or-update) · [Build & Test](#build-and-test) · [Changelog](CHANGELOG.md)
 
-## What’s new in 3.2.4
+---
 
-The Paper Studio launcher icon now keeps a white background in light and dark modes. The ribbon fills 70% of the standard visible height, and Android themed icons can use a single-color silhouette.
+## What's New in 3.2.7
 
-This release also includes the motion changes from 3.2.3. Open **Settings → Accent, text size and motion** to choose Standard, Quick or Reduced. Try the new transitions when creating a file, switching themes or moving between conversion cards.
+- **Redesigned Library & Bottom Navigation:** Editorial **Library** header with quick filter chips (**All · PDF · Sheets · Notes · Word · Starred**), clean rounded One UI cards, and an uninterrupted floating bottom pill (**Home · Open · Convert · Tools**) paired with a detached circular **`+`** button.
+- **Rotating `+` → `×` Quick Create Pop-up:** Tap **`+`** to rotate smoothly into **`×`** and open a compact **Create new file** pop-up (`Word`, `Excel`, `Slides`, `Blank PDF`, plus **More formats**).
+- **Magnetic Finger-Tracking Convert Carousel (Mix C):** True 1:1 finger-tracking drag with peeking blurred backside panels and a magnetic spring snap — **no Back/Next buttons**, **Cool Mist & Sage** palettes (zero orange/brown), soft tinted file-type icon chips, and the bottom navigation pill visible right underneath.
+- **New Themes:** Calm **Samsung One UI 7 Light** palette (`#F3F5F4` / `#006B58` / `#D2F6EB`) and **Warm Slate Blue AMOLED** (`#000000` / `#A6BDD4` / `#172432`). Existing **radial theme-wipe animation** preserved.
+- **Grouped Tools Hub & Live Search:** All **9 tools** neatly organized into *Security*, *Edit & Organize*, *Compare & Find*, and *Storage & Sync* with a live **Search tools...** bar and a crisp open-padlock unlock icon.
+- **Minimal Settings:** Clean grouped cards (*Appearance*, *Saving*, *Tabs & Fonts*, *Tips & About*) with a compact text-only theme switcher (`Light | Dark | AMOLED | Auto`), cached Office engine size readout, and **Clear saved versions**.
+- **Collapsible PDF Mini Page Scrubber:** Drag along the right edge of multi-page PDFs to jump quickly to any page.
+- **4.90 MB Smaller APK:** Dropped from `92.28 MB` (3.2.6) to **`87.38 MB`** (3.2.7) via tightened R8/ProGuard rules, XZ `preset=9e` packing, and removing ~19 MB of unreferenced build/source/admin/l10n assets — with zero features or animations removed.
 
-## Open, read and convert
+---
 
+## Screenshots
+
+### Light Mode (Samsung One UI 7)
 <p align="center">
-  <img src="docs/screenshots/3.2.2/home.png" width="31%" alt="FileYo Home with recent documents">
-  <img src="docs/screenshots/3.2.2/pdf.png" width="31%" alt="A sample coastal survey PDF with a daily distance chart in FileYo">
-  <img src="docs/screenshots/3.2.2/convert.png" width="31%" alt="FileYo conversion options">
+  <img src="docs/screenshots/3.2.7/home-light.png" width="24%" alt="FileYo 3.2.7 Library in Light Mode">
+  <img src="docs/screenshots/3.2.7/convert-light.png" width="24%" alt="FileYo 3.2.7 Convert Carousel Mix C in Light Mode">
+  <img src="docs/screenshots/3.2.7/tools.png" width="24%" alt="FileYo 3.2.7 Grouped Tools Hub">
+  <img src="docs/screenshots/3.2.7/settings-light.png" width="24%" alt="FileYo 3.2.7 Minimal Settings in Light Mode">
 </p>
 
-**Home** keeps recent files and open tabs together. **PDF** shows the original page alongside editing and annotation tools. **Convert** lets you choose an output format first, then select a source such as Word, Excel, images or EPUB.
-
-## Start a project and review your files
-
+### Warm Slate Blue AMOLED
 <p align="center">
-  <img src="docs/screenshots/3.2.2/drawer.png" width="31%" alt="Templates for meeting notes, a budget, project slides and a daily planner">
-  <img src="docs/screenshots/3.2.2/table.png" width="31%" alt="Walking distances and locations in the CSV table preview">
-  <img src="docs/screenshots/3.2.2/tools.png" width="31%" alt="Document tools for comparing files, organizing PDFs and searching documents">
+  <img src="docs/screenshots/3.2.7/home-amoled.png" width="31%" alt="FileYo 3.2.7 Library in Warm Slate Blue AMOLED">
+  <img src="docs/screenshots/3.2.7/convert-amoled.png" width="31%" alt="FileYo 3.2.7 Convert Carousel Mix C in AMOLED">
+  <img src="docs/screenshots/3.2.7/settings-amoled.png" width="31%" alt="FileYo 3.2.7 Minimal Settings in AMOLED">
 </p>
 
-- Open the **top-left menu** for a DOCX, XLSX, PPTX or PDF template.
-- Open a CSV and switch between **Text** and **Table** to check how values line up.
-- Choose **Tools → Search documents** to select up to 25 files at a time. The same menu offers page comparison, PDF organization and workbook row editing.
+*Rendered from the compiled FileYo 3.2.7 Android 15 UI tests.*
 
-*All six screenshots show the published 3.2.2 APK on an Android 15 ARM64 emulator. The coastal survey, checklist and walking distances are sample files.*
+---
 
-## Install or update
+## Features
 
-1. Choose **FileYo-3.2.4-arm64-v8a.apk** from Releases for a Galaxy S25 Ultra or compatible ARM64 device running Android 12 or newer. This installer is ARM64 only. Its 92,224,507 bytes are about 92.22 decimal MB. Installed use is higher because the first Office open expands the engine locally. Leave at least 200 MB free after installation plus space for documents.
-2. Compare the APK with the release checksum using `shasum -a 256 FileYo-3.2.4-arm64-v8a.apk`. Expect `46605bb691199cd5bb091b01a463c988127222b5b72b2cde78c9116a85d3f922`.
-3. Back up important work, open the APK and review Android’s prompt for the browser or file manager used. Allow that source only if trusted. Revoke the permission afterward. Keep Play Protect enabled.
-4. Choose **Update** over an older matching-signed installation of `app.folio.scan`. If Android reports a conflict, check the version and signer. Keep your existing app and private data intact. Uninstalling can erase drafts and history.
-
-## Offline use and troubleshooting
-
-No account, internet permission or camera permission is required. Documents, private working copies and OCR are handled on the device. Android storage providers and sharing destinations can independently use the network. Select local folders for fully offline work. Private session settings do not erase existing drafts.
-
-If Office takes time to open, check free space and let extraction finish. Clearing the engine cache requires another extraction. If a save cannot be verified, use **Save as** in a writable local folder and reopen the result. For recognition errors, use a clear upright image and review names and amounts.
-
-## Working with files
-
-| Task | Support and limits |
+| Area | What FileYo Supports |
 | --- | --- |
-| Documents, spreadsheets and slides | Edit DOCX, XLSX, PPTX, ODT, ODS and ODP. Start with a blank file or use meeting, budget and project templates. Recheck layout and formulas when exchanging files. |
-| Older and specialist formats | Open DOC, XLS, PPT and RTF through the Office engine. Apple iWork imports are limited. XLSB, VSDX, XPS and DXF previews may show only values, text, drawings, metadata or embedded images. |
-| PDF and images | Edit selectable text, add annotations and arrange pages. Import existing images. Use Latin OCR to find words in image-only pages. Camera scanning was removed. Font matching is approximate. Never rely on image masking alone for secure redaction. |
-| Text and data | Edit plain text, Markdown and CSV. Use search, tags and file actions to find and organize documents. |
-| Recents | Hold and drag to reorder. Swipe for sharing or confirmed deletion. Removing a recent entry leaves the file intact and can be undone while the message remains on Home. Eligible app-owned downloads have a five-second deletion countdown. Other providers may delete immediately after confirmation. |
-| Controls | The conversion carousel supports swipes and explicit navigation buttons. Appearance uses labeled segments. Hide unused tools collapses fixed groups of secondary commands. Expand them again from the menu. |
+| **Office editing** | Create & edit `DOCX`, `XLSX`, `PPTX`, `ODT`, `ODS`, `ODP` offline with meeting, budget, and project templates. Open legacy `DOC`, `XLS`, `PPT`, and `RTF` through the local Office engine. |
+| **PDF reading & editing** | Edit selectable text, highlight, draw freehand ink (with single-step multi-band undo), add visual signatures, arrange/rotate/delete pages, run true pixel-level redaction, fill forms, run offline Latin OCR (ML Kit), and jump fast with the collapsible mini page scrubber. |
+| **Lock & Remove file lock** | Under **Tools → Security** (and the active PDF viewer **`⋮`** menu): **Lock file** adds read-only/editing/sheet/workbook protection (with optional SHA-512 password) to OOXML files; **Remove file lock** strips PDF password/permission security (`FPDF_REMOVE_SECURITY`) or Office editing locks. Always saves a new copy — never overwrites the original. |
+| **Convert files (21+ actions)** | Swipeable Mix C carousel for **PDF**, **Excel**, **Word**, **Slides**, **CSV**, **JSON**, and **Text** conversions (including batch folder exports, UTF-8 BOM + header for PDF → CSV, and custom sanitized Excel sheet names). |
+| **Text, Markdown & CSV** | Edit plain text, Markdown (sandboxed offline preview), and CSV (Text / Table view) with smart charset detection, line endings, and background Replace / Replace All. |
+| **Organize & Compare** | Compare document text, compare PDF/image pages visually, search inside up to 25 local files, edit Excel workbook rows, sync folder copies, and manage local storage. |
+| **Privacy & Saving** | Zero internet or camera permissions. Optional **Auto-save on close**, **Version history** (with **Clear saved versions**), **Private session** (purges share cache + hides previews), and optional **Keep Office engine unpacked** for faster repeated Office opens. |
+| **Keyboard shortcuts** | `Ctrl+O` open · `Ctrl+N` new · `Ctrl+S` save · `Ctrl+W` close tab · `Ctrl+Tab` / `Ctrl+Shift+Tab` switch tabs · `Ctrl+,` settings. |
 
-Use **Open with** or share a supported file to FileYo from another app. Android decides which choices appear and whether you can set a default. A shared attachment may be read-only.
+---
 
-### Saving and recovery
+## Install or Update
 
-Manual save is the default. **Auto-save on close** works for individual eligible tabs with persistent write access. Finish annotations first. Temporary grants, conflicting edits, recovery and protected files may require a decision. Timed saving for text, Markdown and CSV is separate from private recovery drafts. Optional history retains 1, 3, 5 or 10 previous versions per file within a shared 100 MB limit. Restore via **Saved versions → Save a copy**. Disabling history leaves prior copies in place.
+1. Use an **ARM64** Android device running **Android 12 or newer**. Leave at least 200 MB free after installation (plus extra space if you enable *Keep Office engine unpacked*).
+2. Verify the APK checksum with `shasum -a 256 FileYo-3.2.7-arm64-v8a.apk` (expected `dc34af3ef8161e68220ff7d77d916bae18635c70e7c8799a95320c6c4b8fe04b`).
+3. Choose **Update** over an older matching-signed installation of `app.folio.scan`. Debug-signed local test builds cannot update a release-signed installation in place without uninstalling first — back up any unsaved drafts before uninstalling.
 
-### Convert files
+---
 
-- Export Word, Excel or PowerPoint to PDF. Combine images or render text and Markdown as PDF.
-- Extract PDF or image tables to Excel. Import CSV or TSV as text, preserving leading zeros. Unencrypted DOCX body tables become separate text-only sheets. Flatten nested tables first. Formatting and formulas are not reconstructed.
-- Convert PDFs to editable Word text, approximate Word tables, Word page images or slide images. Page images keep the visual layout but are not editable paragraphs. Images, text and Markdown can also become Word documents.
-- Extract PDF or image text, export PDF tables to CSV, or turn CSV and TSV rows into JSON arrays.
+## Build and Test
 
-For batches, choose a destination folder and review the verified and failed counts. Retry failures individually. Verified writes compare a SHA-256 digest with the provider's readback. Check important exports in the intended viewer. OCR may miss cells, and encryption, macros, signatures or complex layouts may not survive conversion.
-
-## Source availability
-
-The repository includes the 3.2.4 application source and [user guide](Guide.md). The release includes the original source ZIP. See [checks/results.txt](checks/results.txt) for the supplied test record and [dependency notes](docs/verification.md#dependency-and-redistribution-review) for native source limitations.
-
-The signed APK passed signature, ZIP integrity and 16 KB alignment checks. An Android 15 ARM64 emulator upgraded from 3.2.2 to 3.2.4 and reopened the sample CSV with all three tabs present. Physical-device testing and a full editor regression suite were not performed.
-
-## Build and test
-
-Use Linux, JDK 17, Python 3.11+, SDK 36, Build Tools 35.0.0, NDK 28.2.13676358, XZ with the ARM64 filter and libdeflate. Set JAVA_HOME and ANDROID_HOME. The first build downloads dependencies. The [build guide](docs/BUILD.md) includes standard and compact builds, signing precautions and device checks.
+Requires Linux, JDK 17, Python 3.11+, Android SDK 36, Build Tools 35.0.0, NDK `28.2.13676358`, XZ with the ARM64 filter, and `libdeflate`. Set `JAVA_HOME` and `ANDROID_HOME`.
 
 ```sh
 python3 scripts/engines.py
 bash scripts/bridge.sh
 bash scripts/pack-office.sh
-bash gradlew -PpackedOffice -I checks/force.gradle testReleaseUnitTest
-bash gradlew -PpackedOffice -I checks/force.gradle -I checks/ui.gradle :app:testReleaseUnitTest --tests '*HomeTest'
+bash gradlew -PpackedOffice testReleaseUnitTest :app:assembleRelease
 ```
 
-See [host checks](checks/), [historical results](checks/results.txt), [contributing](CONTRIBUTING.md) and [security](SECURITY.md). A release build can fall back to a debug key. Never distribute that output as an update.
+To compact, 16 KB align, and verify the APK:
 
-## License and credits
+```sh
+python3 scripts/compact_apk.py app/build/outputs/apk/release/app-arm64-v8a-release.apk dist/raw.apk build/compact-cache
+zipalign -f -P 16 4 dist/raw.apk dist/aligned.apk
+```
 
-An independent modification of [Libreon by jainiakhil](https://github.com/jainiakhil/Libreon/tree/f432c99683a5af976a5db41dc64282ab076df8ed), baseline `f432c99683a5af976a5db41dc64282ab076df8ed`. The internal namespace dev.offlineoffice is retained for JNI. FileYo is unaffiliated with Microsoft, Collabora, The Document Foundation or Libreon.
+See [docs/BUILD.md](docs/BUILD.md) for signing precautions, [CONTRIBUTING.md](CONTRIBUTING.md), and [SECURITY.md](SECURITY.md).
 
-App changes are [GPL-3.0-or-later](LICENSE). Component terms remain in force. Review [dependencies](docs/licenses.md), [notices](licenses/) and [source availability](docs/verification.md) before redistribution.
+---
+
+## License and Credits
+
+An independent modification of [Libreon by jainiakhil](https://github.com/jainiakhil/Libreon/tree/f432c99683a5af976a5db41dc64282ab076df8ed) (baseline `f432c99683a5af976a5db41dc64282ab076df8ed`). Internal namespace `dev.offlineoffice` is retained for JNI. FileYo is unaffiliated with Microsoft, Collabora, The Document Foundation, or Libreon.
+
+App changes are [GPL-3.0-or-later](LICENSE). See [docs/licenses.md](docs/licenses.md), [licenses/](licenses/), and [docs/verification.md](docs/verification.md) for component notices and redistribution notes.

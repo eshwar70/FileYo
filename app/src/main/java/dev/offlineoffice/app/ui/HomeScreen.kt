@@ -4,6 +4,9 @@ package dev.offlineoffice.app.ui
 import android.net.Uri
 import android.content.Intent
 import androidx.compose.animation.*
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -33,6 +36,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowForward
@@ -134,8 +139,11 @@ fun HomeScreen(
 
     var filters by remember { mutableStateOf(false) }
     var menuOpen by remember { mutableStateOf(false) }
+    var quickNewOpen by remember { mutableStateOf(false) }
+    var fabBounds by remember { mutableStateOf(Rect.Zero) }
     val expanded=searchExpanded
     var query by rememberSaveable { mutableStateOf("") }
+    BackHandler(quickNewOpen){quickNewOpen=false}
     BackHandler(expanded){onSearchExpanded(false)}
     BackHandler(selected.isNotEmpty()){selected=emptySet()}
 
@@ -397,11 +405,10 @@ fun HomeScreen(
             },confirmButton={TextButton({preview=null;openFile(file)}){Text("Open")}},dismissButton={TextButton({preview=null}){Text("Close")}})
         }
 
-        LazyColumn(Modifier.widthIn(max = 800.dp).fillMaxSize(), state=listState, contentPadding = PaddingValues(bottom = 110.dp)) {
+        LazyColumn(Modifier.widthIn(max = 800.dp).fillMaxSize(), state=listState, contentPadding = PaddingValues(top = 6.dp, bottom = 96.dp)) {
             item {
-                HomeActions(shortcuts,::shortcut)
                 if(!expanded && shelf==0 && resume!=null && !privateMode && !filtered){
-                    FilledTonalButton({onSelectTab(resume.id)},Modifier.fillMaxWidth().padding(horizontal=16.dp)){
+                    FilledTonalButton({onSelectTab(resume.id)},Modifier.fillMaxWidth().padding(horizontal=16.dp, vertical=6.dp)){
                         Text("Resume · "+resume.displayName,maxLines=1,overflow=TextOverflow.Ellipsis)
                     }
                 }
@@ -452,50 +459,93 @@ fun HomeScreen(
                     }
                 }
 
-                Row(Modifier.fillMaxWidth().padding(horizontal=12.dp,vertical=6.dp),verticalAlignment=Alignment.CenterVertically){
-                    Box(Modifier.weight(1f)){
-                        Row(Modifier.clip(RoundedCornerShape(12.dp)).clickable(role=Role.Button){menuOpen=true}
-                            .heightIn(min=48.dp).padding(horizontal=8.dp),verticalAlignment=Alignment.CenterVertically){
-                            AnimatedContent(shelf,label="File view"){Heading(listOf("Recent","Starred","Closed","Open tabs")[it])}
-                            Spacer(Modifier.width(10.dp))
-                            val ink=colors.onSurface
-                            Canvas(Modifier.size(13.dp)){
-                                drawLine(ink,Offset(2f,size.height*.33f),Offset(size.width/2,size.height*.7f),2.dp.toPx())
-                                drawLine(ink,Offset(size.width/2,size.height*.7f),Offset(size.width-2f,size.height*.33f),2.dp.toPx())
+                // Editorial One UI Library header + subtle subtitle
+                Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp)) {
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        Box(Modifier.weight(1f)) {
+                            Row(
+                                Modifier.clip(RoundedCornerShape(12.dp)).clickable(role = Role.Button) { menuOpen = true }
+                                    .padding(vertical = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                AnimatedContent(shelf, label = "File view") {
+                                    val label = when (it) { 0 -> "Library"; 1 -> "Starred"; 2 -> "Closed"; else -> "Open tabs" }
+                                    Text(label, fontSize = 28.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.5).sp)
+                                }
+                                Spacer(Modifier.width(8.dp))
+                                val ink = colors.onSurfaceVariant
+                                Canvas(Modifier.size(12.dp)) {
+                                    drawLine(ink, Offset(2f, size.height * .35f), Offset(size.width / 2, size.height * .7f), 1.8.dp.toPx())
+                                    drawLine(ink, Offset(size.width / 2, size.height * .7f), Offset(size.width - 2f, size.height * .35f), 1.8.dp.toPx())
+                                }
+                            }
+                            DropdownMenu(menuOpen, { menuOpen = false }) {
+                                listOf("Library (Recent)", "Starred", "Closed", "Open tabs").forEachIndexed { i, label ->
+                                    DropdownMenuItem(text = { Text(label) }, leadingIcon = { SelectionCircle(shelf == i) }, onClick = { menuOpen = false; shelf = i })
+                                }
+                                if (order.isNotEmpty()) DropdownMenuItem(text = { Text("Reset order") }, onClick = { menuOpen = false; persistOrder(emptyList()) })
+                                if (shelf < 2) {
+                                    DropdownMenuItem(text = { Text(if (grid) "List view" else "Grid view") }, onClick = {
+                                        grid = !grid; options.edit().putBoolean("grid", grid).apply(); menuOpen = false
+                                        if (switchDuration > 0) scope.launch {
+                                            reposition.snapTo(0f)
+                                            reposition.animateTo(1f, tween(switchDuration))
+                                        }
+                                    })
+                                    DropdownMenuItem(text = { Text(if (covers) "Hide thumbnails" else "Show thumbnails") }, onClick = {
+                                        covers = !covers; options.edit().putBoolean("covers", covers).apply(); menuOpen = false
+                                    })
+                                    DropdownMenuItem(text = { Text(if (compactRows) "Comfortable spacing" else "Compact spacing") }, onClick = {
+                                        compactRows = !compactRows; options.edit().putBoolean("compactRows", compactRows).apply(); menuOpen = false
+                                    })
+                                }
+                                DropdownMenuItem(text = { Text("Home shortcuts") }, onClick = { editShortcuts = true; menuOpen = false })
+                                for (id in 0..2) if (id !in shortcuts)
+                                    DropdownMenuItem(text = { Text(homeActions[id]) }, onClick = { menuOpen = false; shortcut(id) })
                             }
                         }
-                        DropdownMenu(menuOpen,{menuOpen=false}){
-                            listOf("Recent","Starred","Closed","Open tabs").forEachIndexed { i,label->
-                                DropdownMenuItem(text={Text(label)},leadingIcon={SelectionCircle(shelf==i)},onClick={menuOpen=false;shelf=i})
+                        IconButton(onClick = { filters = true }) {
+                            BadgedBox(badge = { if (filtered) Badge() }) {
+                                Icon(Icons.Outlined.Tune, if (filtered) "Filters applied" else "Filter files", tint = colors.onSurfaceVariant)
                             }
-                            if(order.isNotEmpty())DropdownMenuItem(text={Text("Reset order")},onClick={menuOpen=false;persistOrder(emptyList())})
-                            if(shelf<2){
-                                DropdownMenuItem(text={Text(if(grid)"List view" else "Grid view")},onClick={
-                                    grid=!grid;options.edit().putBoolean("grid",grid).apply();menuOpen=false
-                                    if(switchDuration>0)scope.launch{
-                                        reposition.snapTo(0f)
-                                        reposition.animateTo(1f,tween(switchDuration))
-                                    }
-                                })
-                                DropdownMenuItem(text={Text(if(covers)"Hide thumbnails" else "Show thumbnails")},onClick={
-                                    covers=!covers;options.edit().putBoolean("covers",covers).apply();menuOpen=false
-                                })
-                                DropdownMenuItem(text={Text(if(compactRows)"Comfortable spacing" else "Compact spacing")},onClick={
-                                    compactRows=!compactRows;options.edit().putBoolean("compactRows",compactRows).apply();menuOpen=false
-                                })
-                            }
-                            DropdownMenuItem(text={Text("Home shortcuts")},onClick={editShortcuts=true;menuOpen=false})
-                            for(id in 0..2)if(id !in shortcuts)
-                                DropdownMenuItem(text={Text(homeActions[id])},onClick={menuOpen=false;shortcut(id)})
                         }
                     }
-                    IconToggleButton(checked=shelf==1,onCheckedChange={shelf=if(it)1 else 0}){
-                        Crossfade(shelf==1,label="Starred files"){star->
-                            Icon(if(star)Icons.Filled.Star else Icons.Outlined.StarOutline,"Starred files")
+                    val count = when (shelf) { 3 -> active.size; 2 -> closedMatches.size; else -> history.size }
+                    Text(
+                        "$count ${if (count == 1) "file" else "files"} · Offline",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.onSurfaceVariant,
+                    )
+                }
+                // Approved horizontal pill filter chips (All / PDF / Sheets / Notes / Starred)
+                Row(
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    data class QuickChip(val label: String, val active: Boolean, val onClick: () -> Unit)
+                    val quickChips = listOf(
+                        QuickChip("All", shelf == 0 && kindFilter.isEmpty()) { shelf = 0; kindFilter = "" },
+                        QuickChip("PDF", shelf == 0 && kindFilter == DocumentKind.PDF.name) { shelf = 0; kindFilter = if (kindFilter == DocumentKind.PDF.name) "" else DocumentKind.PDF.name },
+                        QuickChip("Sheets", shelf == 0 && kindFilter == DocumentKind.SPREADSHEET.name) { shelf = 0; kindFilter = if (kindFilter == DocumentKind.SPREADSHEET.name) "" else DocumentKind.SPREADSHEET.name },
+                        QuickChip("Notes", shelf == 0 && kindFilter == DocumentKind.TEXT.name) { shelf = 0; kindFilter = if (kindFilter == DocumentKind.TEXT.name) "" else DocumentKind.TEXT.name },
+                        QuickChip("Word", shelf == 0 && kindFilter == DocumentKind.WORD.name) { shelf = 0; kindFilter = if (kindFilter == DocumentKind.WORD.name) "" else DocumentKind.WORD.name },
+                        QuickChip("Starred", shelf == 1) { shelf = if (shelf == 1) 0 else 1 },
+                    )
+                    quickChips.forEach { chip ->
+                        Surface(
+                            onClick = chip.onClick,
+                            shape = CircleShape,
+                            color = if (chip.active) colors.primary else colors.surfaceContainerLowest,
+                            border = BorderStroke(1.dp, if (chip.active) colors.primary else colors.outlineVariant),
+                        ) {
+                            Text(
+                                chip.label,
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = if (chip.active) FontWeight.SemiBold else FontWeight.Medium,
+                                color = if (chip.active) colors.onPrimary else colors.onSurfaceVariant,
+                            )
                         }
-                    }
-                    IconButton(onClick={filters=true}){
-                        BadgedBox(badge={if(filtered)Badge()}){Icon(Icons.Outlined.Tune,if(filtered)"Filters applied" else "Filter files",tint=colors.primary)}
                     }
                 }
             }
@@ -602,7 +652,7 @@ fun HomeScreen(
                                     Icon(Icons.Filled.Star,"Remove star",tint=colors.primary)
                                 }
                                 Box {
-                                    IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreVert, "Actions for ${file.displayName}") }
+                                    IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreVert, "Actions for ${file.displayName}", tint = colors.onSurfaceVariant) }
                                     DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                                         DropdownMenuItem(text={Text("Preview")},onClick={menu=false;preview=file})
                                         DropdownMenuItem(text={Text("Select files")},onClick={menu=false;toggle(file)})
@@ -622,13 +672,6 @@ fun HomeScreen(
                                                 onDelete(file.uri, file.displayName, file.size)
                                             },
                                         )
-                                    }
-                                }
-                                if(history.size>1){
-                                    val ink=colors.onSurfaceVariant.copy(alpha=.68f)
-                                    Canvas(Modifier.size(16.dp,28.dp)){
-                                        for(x in 0..1)for(y in -1..1)
-                                            drawCircle(ink,1.45.dp.toPx(),center+Offset((x*6-3).dp.toPx(),(y*6).dp.toPx()))
                                     }
                                 }
                             }
@@ -677,13 +720,80 @@ fun HomeScreen(
                 }
             }
         }
-        androidx.compose.animation.AnimatedVisibility(selected.isEmpty() && !expanded && hidden.isEmpty(),modifier=Modifier.align(Alignment.BottomEnd).padding(20.dp),
-            enter=scaleIn(tween(duration(180)))+fadeIn(tween(duration(160))),exit=scaleOut(tween(duration(150)))+fadeOut(tween(duration(140)))){
-            var bounds by remember { mutableStateOf(Rect.Zero) }
-            ExtendedFloatingActionButton(onClick={onNew(bounds)},modifier=Modifier
-                .onGloballyPositioned{bounds=it.boundsInRoot()}
-                .graphicsLayer{alpha=if(creating)0f else 1f},containerColor=colors.primary,contentColor=colors.onPrimary,
-                icon={Text("+",fontSize=24.sp)},text={Text("New")})
+        val barVisible = selected.isEmpty() && !expanded && hidden.isEmpty()
+        LaunchedEffect(barVisible) { if (!barVisible) quickNewOpen = false }
+        androidx.compose.animation.AnimatedVisibility(
+            visible = quickNewOpen && barVisible,
+            modifier = Modifier.fillMaxSize(),
+            enter = fadeIn(tween(duration(180))),
+            exit = fadeOut(tween(duration(140))),
+        ) {
+            val scrimInteraction = remember { MutableInteractionSource() }
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = if (LocalDarkTheme.current) 0.50f else 0.28f))
+                    .clickable(
+                        interactionSource = scrimInteraction,
+                        indication = null,
+                        onClickLabel = "Close new file menu",
+                    ) { quickNewOpen = false },
+            )
+        }
+        androidx.compose.animation.AnimatedVisibility(
+            visible = quickNewOpen && barVisible,
+            modifier = Modifier.align(Alignment.BottomCenter).padding(start = 16.dp, end = 16.dp, bottom = 88.dp),
+            enter = slideInVertically(
+                animationSpec = if (motion) spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMediumLow) else tween(0),
+            ) { it / 3 } + scaleIn(
+                initialScale = 0.94f,
+                animationSpec = if (motion) spring(dampingRatio = 0.78f, stiffness = Spring.StiffnessMediumLow) else tween(0),
+            ) + fadeIn(tween(duration(180))),
+            exit = slideOutVertically(tween(duration(140))) { it / 3 } + scaleOut(
+                targetScale = 0.94f,
+                animationSpec = tween(duration(140)),
+            ) + fadeOut(tween(duration(130))),
+        ) {
+            QuickNewPopup(
+                onCreate = { file ->
+                    quickNewOpen = false
+                    onCreate(file)
+                },
+                onMoreFormats = {
+                    quickNewOpen = false
+                    onNew(fabBounds)
+                },
+            )
+        }
+        androidx.compose.animation.AnimatedVisibility(
+            barVisible,
+            modifier = Modifier.align(Alignment.BottomCenter).padding(horizontal = 16.dp, vertical = 14.dp),
+            enter = slideInVertically(tween(duration(220))) { it / 2 } + fadeIn(tween(duration(180))),
+            exit = slideOutVertically(tween(duration(160))) { it / 2 } + fadeOut(tween(duration(140))),
+        ) {
+            HomeBottomBar(
+                creating = creating,
+                quickNewOpen = quickNewOpen,
+                onHome = {
+                    quickNewOpen = false
+                    if (shelf != 0) shelf = 0
+                    scope.launch { listState.animateScrollToItem(0) }
+                },
+                onOpen = {
+                    quickNewOpen = false
+                    onOpen()
+                },
+                onConvert = {
+                    quickNewOpen = false
+                    onConvert()
+                },
+                onTools = {
+                    quickNewOpen = false
+                    onTools()
+                },
+                onToggleNew = { quickNewOpen = !quickNewOpen },
+                onNewBounds = { fabBounds = it },
+            )
         }
         SnackbarHost(undoHost,Modifier.align(Alignment.BottomCenter).imePadding().padding(12.dp))
     }
@@ -704,22 +814,26 @@ private fun FileRow(kind: DocumentKind, name: String, detail: String, action: ()
     val mark=SpanStyle(color=palette.onPrimaryContainer,background=palette.primaryContainer,fontWeight=FontWeight.Bold)
     fun highlight(value:String)=highlightTerms(value,terms,mark)
     ListItem(
-        modifier = (if(trailing==null)Modifier else Modifier
-            .clip(RoundedCornerShape(16.dp))
-            .border(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha=.64f), RoundedCornerShape(16.dp)))
-            .graphicsLayer{alpha=.35f+.65f*reveal.value;translationY=(1f-reveal.value)*10.dp.toPx()}
+        modifier = Modifier
+            .padding(horizontal = 16.dp, vertical = 3.dp)
+            .clip(RoundedCornerShape(20.dp))
+            .background(palette.surfaceContainerLowest)
+            .border(1.dp, palette.outlineVariant, RoundedCornerShape(20.dp))
+            .graphicsLayer { alpha = .35f + .65f * reveal.value; translationY = (1f - reveal.value) * 10.dp.toPx() }
             .documentOrigin(action),
+        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
         leadingContent = {
-            if(cover!=null)cover() else {
-            val color = format?.ink ?: MaterialTheme.colorScheme.primary
-            val dark=LocalDarkTheme.current
-            val tint=if(dark) format?.tint ?: color else color
-            Box(Modifier.size(38.dp).background(tint.copy(if(dark).18f else .12f), RoundedCornerShape(12.dp)), contentAlignment = Alignment.Center) {
-                Icon(kind.icon, null, tint = tint)
-            }}
+            if (cover != null) cover() else {
+                val color = format?.ink ?: palette.primary
+                val dark = LocalDarkTheme.current
+                val tint = if (dark) format?.tint ?: color else color
+                Box(Modifier.size(40.dp).background(tint.copy(if (dark) .18f else .12f), RoundedCornerShape(12.dp)), contentAlignment = Alignment.Center) {
+                    Icon(kind.icon, null, tint = tint)
+                }
+            }
         },
-        headlineContent = { Text(highlight(name), maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Medium) },
-        supportingContent = { Text(highlight(detail), maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        headlineContent = { Text(highlight(name), maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold) },
+        supportingContent = { Text(highlight(detail), maxLines = 1, overflow = TextOverflow.Ellipsis, color = palette.onSurfaceVariant) },
         trailingContent = trailing,
     )
 }
@@ -798,37 +912,271 @@ internal fun highlightTerms(value:String,terms:List<String>,mark:SpanStyle)=buil
     }
 
 @Composable
-private fun HomeActions(shortcuts:List<Int>,runAction:(Int)->Unit) {
-    val dark=LocalDarkTheme.current
-    val compact=androidx.compose.ui.platform.LocalDensity.current.fontScale>1.12f ||
-        androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp<370
-    Row(Modifier.fillMaxWidth().padding(horizontal=16.dp,vertical=14.dp),horizontalArrangement=Arrangement.spacedBy(8.dp)){
-        shortcuts.forEachIndexed{slot,i->
-            val label=homeActions[i]
-            val tint=listOf(Color(0xffc5f2e2),Color(0xffdce8ff),Color(0xffebe4f6))[slot]
-            val ink=if(dark)tint else listOf(Color(0xff114e40),Color(0xff193863),Color(0xff45375d))[slot]
-            val press=remember{MutableInteractionSource()}
-            Surface(onClick={runAction(i)},modifier=Modifier.weight(if(i==0)1.16f else if(i==2).92f else 1.06f).pressSpring(press),
-                shape=RoundedCornerShape(17.dp),interactionSource=press,color=if(dark)tint.copy(.16f)else tint,contentColor=ink){
-                Row(Modifier.heightIn(min=52.dp).padding(horizontal=4.dp),horizontalArrangement=Arrangement.Center,verticalAlignment=Alignment.CenterVertically){
-                    if(!compact){
-                        if(i==0)Icon(Icons.Outlined.FolderOpen,null,Modifier.size(21.dp))
-                        else if(i==3)Icon(Icons.Outlined.Search,null,Modifier.size(20.dp))
-                        else if(i==4)Icon(Icons.Filled.Star,null,Modifier.size(20.dp))
-                        else if(i>=7)Icon(formats[i-7].kind.icon,null,Modifier.size(20.dp))
-                        else if(i<3)Canvas(Modifier.size(20.dp)){
-                            val u=size.width/24f
-                            if(i==1){
-                                fun line(x:Int,y:Int,a:Int,b:Int)=drawLine(ink,Offset(x*u,y*u),Offset(a*u,b*u),2*u)
-                                line(2,8,21,8);line(21,8,16,3);line(22,16,3,16);line(3,16,8,21)
-                            }else for(x in listOf(2f,14f))for(y in listOf(2f,14f))
-                                drawRect(ink,Offset(x*u,y*u),Size(8*u,8*u),style=Stroke(2*u))
+private fun QuickNewPopup(
+    onCreate: (NewFile) -> Unit,
+    onMoreFormats: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val amoled = LocalAmoled.current
+    val dark = LocalDarkTheme.current
+    val tiles = remember {
+        listOf(
+            formats[0] to "Word (.docx)",
+            formats[1] to "Excel (.xlsx)",
+            formats[2] to "Slides (.pptx)",
+            formats[3] to "Blank PDF",
+        )
+    }
+    Surface(
+        modifier = Modifier.widthIn(max = 520.dp).fillMaxWidth(),
+        shape = RoundedCornerShape(24.dp),
+        color = if (amoled) Color(0xff0E1319) else colors.surfaceContainerLowest,
+        border = BorderStroke(1.dp, colors.outlineVariant),
+        shadowElevation = if (amoled) 0.dp else 10.dp,
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Box(
+                Modifier
+                    .width(36.dp)
+                    .height(4.dp)
+                    .clip(CircleShape)
+                    .background(colors.outlineVariant.copy(alpha = 0.85f)),
+            )
+            Spacer(Modifier.height(12.dp))
+            Text(
+                "Create new file",
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                color = colors.onSurface,
+            )
+            Spacer(Modifier.height(12.dp))
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                tiles.chunked(2).forEach { row ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        row.forEach { (format, label) ->
+                            val press = remember { MutableInteractionSource() }
+                            val tint = if (dark) format.tint else format.ink
+                            Surface(
+                                onClick = { onCreate(NewFile.of(format.type)) },
+                                interactionSource = press,
+                                modifier = Modifier.weight(1f).pressSpring(press),
+                                shape = RoundedCornerShape(16.dp),
+                                color = colors.surfaceContainerLow,
+                                border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.7f)),
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(34.dp)
+                                            .background(tint.copy(alpha = if (dark) 0.18f else 0.12f), RoundedCornerShape(10.dp)),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Icon(format.kind.icon, null, Modifier.size(19.dp), tint = tint)
+                                    }
+                                    Text(
+                                        label,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = colors.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
                         }
-                        Spacer(Modifier.width(6.dp))
                     }
-                    Text(label,fontSize=14.sp,fontWeight=FontWeight.SemiBold)
+                }
+            }
+            Spacer(Modifier.height(6.dp))
+            TextButton(onClick = onMoreFormats) {
+                Text("More formats ›", fontWeight = FontWeight.SemiBold)
+            }
+        }
+    }
+}
+
+@Composable
+private fun HomeBottomBar(
+    creating: Boolean,
+    quickNewOpen: Boolean,
+    onHome: () -> Unit,
+    onOpen: () -> Unit,
+    onConvert: () -> Unit,
+    onTools: () -> Unit,
+    onToggleNew: () -> Unit,
+    onNewBounds: (Rect) -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val amoled = LocalAmoled.current
+    val motion = feedbackMotionEnabled()
+    val pillColor = if (amoled) Color(0xff0E1319) else colors.surfaceContainerLowest
+    val pillBorder = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = if (amoled) 0.9f else 0.75f))
+    val barHeight = 62.dp
+    val orbRotation by animateFloatAsState(
+        targetValue = if (quickNewOpen) 45f else 0f,
+        animationSpec = if (motion) {
+            spring(dampingRatio = 0.65f, stiffness = Spring.StiffnessMediumLow)
+        } else {
+            tween(0)
+        },
+        label = "NewOrbRotation",
+    )
+
+    Row(
+        modifier = Modifier.widthIn(max = 520.dp).fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Surface(
+            modifier = Modifier.weight(1f).height(barHeight),
+            shape = CircleShape,
+            color = pillColor,
+            shadowElevation = if (amoled) 0.dp else 8.dp,
+            border = pillBorder,
+        ) {
+            Row(
+                modifier = Modifier.fillMaxSize().padding(horizontal = 5.dp, vertical = 5.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                PillNavItem(
+                    label = "Home",
+                    active = true,
+                    motion = motion,
+                    onClick = onHome,
+                    modifier = Modifier.weight(1f),
+                ) { tint ->
+                    Icon(Icons.Outlined.Home, null, Modifier.size(21.dp), tint = tint)
+                }
+                PillNavItem(
+                    label = "Open",
+                    active = false,
+                    motion = motion,
+                    onClick = onOpen,
+                    modifier = Modifier.weight(1f),
+                ) { tint ->
+                    Icon(Icons.Outlined.FolderOpen, null, Modifier.size(20.dp), tint = tint)
+                }
+                PillNavItem(
+                    label = "Convert",
+                    active = false,
+                    motion = motion,
+                    onClick = onConvert,
+                    modifier = Modifier.weight(1f),
+                ) { tint ->
+                    Canvas(Modifier.size(19.dp)) {
+                        val u = size.width / 24f
+                        fun line(x: Int, y: Int, a: Int, b: Int) =
+                            drawLine(tint, Offset(x * u, y * u), Offset(a * u, b * u), 2 * u)
+                        line(2, 8, 21, 8); line(21, 8, 16, 3); line(22, 16, 3, 16); line(3, 16, 8, 21)
+                    }
+                }
+                PillNavItem(
+                    label = "Tools",
+                    active = false,
+                    motion = motion,
+                    onClick = onTools,
+                    modifier = Modifier.weight(1f),
+                ) { tint ->
+                    Canvas(Modifier.size(18.dp)) {
+                        val u = size.width / 24f
+                        for (x in listOf(2f, 14f)) for (y in listOf(2f, 14f))
+                            drawRect(tint, Offset(x * u, y * u), Size(8 * u, 8 * u), style = Stroke(2 * u))
+                    }
                 }
             }
         }
+
+        val fabPress = remember { MutableInteractionSource() }
+        Surface(
+            onClick = onToggleNew,
+            interactionSource = fabPress,
+            modifier = Modifier
+                .size(barHeight)
+                .pressSpring(fabPress)
+                .onGloballyPositioned { onNewBounds(it.boundsInRoot()) }
+                .graphicsLayer { alpha = if (creating) 0f else 1f }
+                .semantics {
+                    contentDescription = if (quickNewOpen) "Close new file menu" else "New file"
+                    stateDescription = if (quickNewOpen) "Expanded" else "Collapsed"
+                },
+            shape = CircleShape,
+            color = colors.primary,
+            contentColor = colors.onPrimary,
+            shadowElevation = if (amoled) 0.dp else 8.dp,
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Icon(
+                    Icons.Outlined.Add,
+                    null,
+                    Modifier.size(26.dp).graphicsLayer { rotationZ = orbRotation },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun PillNavItem(
+    label: String,
+    active: Boolean,
+    motion: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    icon: @Composable (Color) -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val style = LocalStyle.current
+    val animMs = if (motion) style.ms(180) else 0
+    val bg by animateColorAsState(
+        targetValue = if (active) colors.primaryContainer else Color.Transparent,
+        animationSpec = tween(animMs),
+        label = "NavItemBg",
+    )
+    val contentColor by animateColorAsState(
+        targetValue = if (active) colors.onPrimaryContainer else colors.onSurfaceVariant,
+        animationSpec = tween(animMs),
+        label = "NavItemInk",
+    )
+    val press = remember { MutableInteractionSource() }
+    Column(
+        modifier = modifier
+            .fillMaxHeight()
+            .pressSpring(press)
+            .clip(CircleShape)
+            .background(bg)
+            .clickable(
+                interactionSource = press,
+                indication = null,
+                role = Role.Tab,
+                onClick = onClick,
+            )
+            .semantics {
+                if (active) stateDescription = "Selected"
+            },
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        icon(contentColor)
+        Spacer(Modifier.height(2.dp))
+        Text(
+            text = label,
+            fontSize = 11.sp,
+            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+            color = contentColor,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }

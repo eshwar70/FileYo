@@ -4,6 +4,7 @@ package dev.offlineoffice.app.ui
 import android.content.Context
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
@@ -11,13 +12,19 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import dev.offlineoffice.app.data.Settings.ThemeMode
 import android.widget.Toast
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowBack
@@ -27,8 +34,8 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -38,25 +45,30 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.boundsInRoot
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
 import androidx.core.view.WindowCompat
 import dev.offlineoffice.app.R
 import dev.offlineoffice.app.data.Settings
+import java.io.File
+import java.util.Locale
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /** Full-screen settings: theme, the tab bar, and about. */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -71,6 +83,21 @@ fun SettingsScreen(settings: Settings, onLicenses: () -> Unit, onDismiss: () -> 
     val context = LocalContext.current
     val version = remember {
         runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull().orEmpty()
+    }
+    var engineCacheBytes by remember { mutableLongStateOf(0L) }
+    LaunchedEffect(keepEngineUnpacked) {
+        engineCacheBytes = withContext(Dispatchers.IO) {
+            val dir = File(context.codeCacheDir, "fileyo-office")
+            if (dir.exists()) dir.walkTopDown().filter { it.isFile }.sumOf { it.length() } else 0L
+        }
+    }
+    val engineDetail = remember(engineCacheBytes) {
+        if (engineCacheBytes > 0L) {
+            val mb = engineCacheBytes / (1024.0 * 1024.0)
+            "Faster opens · ${String.format(Locale.US, "%.1f", mb)} MB cached"
+        } else {
+            "Faster opens · ~162 MB cached"
+        }
     }
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         // Drawn edge to edge: give the status and navigation bar icons the theme's contrast.
@@ -97,6 +124,7 @@ fun SettingsScreen(settings: Settings, onLicenses: () -> Unit, onDismiss: () -> 
             }
         }
         val panel: @Composable (ThemeMode, ScrollState, Int, Modifier) -> Unit = { mode, vertical, horizontal, layer ->
+        val itemColors = ListItemDefaults.colors(containerColor = Color.Transparent)
         Scaffold(modifier=layer,
             topBar = {
                 TopAppBar(
@@ -105,74 +133,107 @@ fun SettingsScreen(settings: Settings, onLicenses: () -> Unit, onDismiss: () -> 
                 )
             },
         ) { padding ->
-            Column(Modifier.fillMaxSize().padding(padding).verticalScroll(vertical)) {
-                SectionTitle("Appearance")
-                AppearanceBar(mode,horizontal) { next, origin, offset ->
-                    fill = if (animate) {
-                        ThemeFill(theme, origin, offset, scroll.value)
-                    } else null
-                    settings.setTheme(next)
+            Column(
+                Modifier
+                    .fillMaxSize()
+                    .padding(padding)
+                    .verticalScroll(vertical)
+                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(18.dp),
+            ) {
+                SettingsGroup("APPEARANCE") {
+                    AppearanceBar(mode, horizontal) { next, origin, offset ->
+                        fill = if (animate) {
+                            ThemeFill(theme, origin, offset, scroll.value)
+                        } else null
+                        settings.setTheme(next)
+                    }
+                    SettingsHairline()
+                    ListItem(
+                        modifier = Modifier.toggleable(value = darkPages, role = Role.Switch, onValueChange = settings::setDarkPages),
+                        colors = itemColors,
+                        headlineContent = { Text("Dark document pages") },
+                        supportingContent = { Text("Invert PDF colors for reading") },
+                        trailingContent = { Switch(checked = darkPages, onCheckedChange = null) },
+                    )
+                    SettingsHairline()
+                    PreferenceSwitch(
+                        "Hide unused tools",
+                        "Simplify secondary menus",
+                        hideUnused,
+                        settings::setHideUnused,
+                    )
                 }
-                ListItem(
-                    modifier = Modifier.toggleable(value = darkPages, role = Role.Switch, onValueChange = settings::setDarkPages),
-                    headlineContent = { Text("Dark document pages") },
-                    supportingContent = { Text("Pages stay light by default. Dark pages invert PDF colors for reading only.") },
-                    trailingContent = { Switch(checked = darkPages, onCheckedChange = null) },
-                )
-                HorizontalDivider(Modifier.padding(vertical = 8.dp))
-                PreferenceSwitch("Hide unused tools", "Simplify menus by hiding less frequently used tools. Turn this off to see all tools.", hideUnused, settings::setHideUnused)
-                SectionTitle("Saving")
-                ListItem(
-                    modifier = Modifier.toggleable(value = autoSave, role = Role.Switch, onValueChange = settings::setAutoSave),
-                    headlineContent = { Text("Auto-save on close") },
-                    supportingContent = { Text("Save changes when you close a writable file. If a save needs your attention, FileYo will ask.") },
-                    trailingContent = { Switch(checked = autoSave, onCheckedChange = null) },
-                )
-                SavingPreferences(settings)
-                PreferenceSwitch(
-                    "Keep Office engine unpacked",
-                    "Faster Word, Excel & PowerPoint opens (uses ~162 MB extra storage).",
-                    keepEngineUnpacked,
-                    settings::setKeepEngineUnpacked,
-                )
-                HorizontalDivider(Modifier.padding(vertical = 8.dp))
-                SectionTitle("Tabs")
-                ListItem(
-                    modifier = Modifier.toggleable(value = tabBar, role = Role.Switch) { settings.setTabBar(it) },
-                    headlineContent = { Text("Tab bar on wide screens") },
-                    supportingContent = { Text("Shown in landscape and on tablets. The arrow button in the top bar also hides it.") },
-                    trailingContent = { Switch(checked = tabBar, onCheckedChange = null) },
-                )
-                HorizontalDivider(Modifier.padding(vertical = 8.dp))
-                StyleSettings()
-                SectionTitle("Fonts")
-                FontSettings()
-                HorizontalDivider(Modifier.padding(vertical = 8.dp))
-                SectionTitle("Tips")
-                ListItem(headlineContent={Text("Keyboard shortcuts")},supportingContent={Text("Ctrl + O to open · Ctrl + N to create · Ctrl + S to save · Ctrl + W to close tab · Ctrl + Tab to switch tabs · Ctrl + , for settings")})
-                ListItem(
-                    modifier = Modifier.selectable(selected = false, role = Role.Button) {
-                        settings.resetTips()
-                        Toast.makeText(context, "Tips will show again", Toast.LENGTH_SHORT).show()
-                    },
-                    headlineContent = { Text("Show all tips again") },
-                    supportingContent = { Text("The tips shown the first few times you use FileYo, such as how to select text while editing") },
-                    leadingContent = { Icon(Icons.Outlined.Lightbulb, null) },
-                )
-                HorizontalDivider(Modifier.padding(vertical = 8.dp))
-                SectionTitle("About")
-                ListItem(
-                    headlineContent = { Text("${stringResource(R.string.app_name)} $version") },
-                    supportingContent = { Text("${stringResource(R.string.app_tagline)}. Built on Libreon 1.1.1, LibreOffice and PDFium.") },
-                )
-                ListItem(
-                    modifier = Modifier.selectable(selected = false, role = Role.Button, onClick = onLicenses),
-                    headlineContent = { Text("Open-source licenses") },
-                )
-                ListItem(
-                    headlineContent = { Text("Opening attachments") },
-                    supportingContent = { Text("Select FileYo and choose Always when Android asks which app to use. If a file opens elsewhere, clear that app’s defaults in Android settings.") },
-                )
+
+                SettingsGroup("SAVING") {
+                    ListItem(
+                        modifier = Modifier.toggleable(value = autoSave, role = Role.Switch, onValueChange = settings::setAutoSave),
+                        colors = itemColors,
+                        headlineContent = { Text("Auto-save on close") },
+                        supportingContent = { Text("Eligible writable files") },
+                        trailingContent = { Switch(checked = autoSave, onCheckedChange = null) },
+                    )
+                    SettingsHairline()
+                    SavingPreferences(settings)
+                    SettingsHairline()
+                    PreferenceSwitch(
+                        "Keep engine unpacked",
+                        engineDetail,
+                        keepEngineUnpacked,
+                        settings::setKeepEngineUnpacked,
+                    )
+                }
+
+                SettingsGroup("TABS & FONTS") {
+                    ListItem(
+                        modifier = Modifier.toggleable(value = tabBar, role = Role.Switch) { settings.setTabBar(it) },
+                        colors = itemColors,
+                        headlineContent = { Text("Tab bar on wide screens") },
+                        supportingContent = { Text("Landscape & tablets") },
+                        trailingContent = { Switch(checked = tabBar, onCheckedChange = null) },
+                    )
+                    SettingsHairline()
+                    FontSettings()
+                }
+
+                SettingsGroup("TIPS & ABOUT") {
+                    ListItem(
+                        colors = itemColors,
+                        headlineContent = { Text("Keyboard shortcuts") },
+                        supportingContent = { Text("Ctrl + O to open · Ctrl + N to create · Ctrl + S to save · Ctrl + W to close tab · Ctrl + Tab to switch tabs · Ctrl + , for settings") },
+                    )
+                    SettingsHairline()
+                    ListItem(
+                        modifier = Modifier.selectable(selected = false, role = Role.Button) {
+                            settings.resetTips()
+                            Toast.makeText(context, "Tips will show again", Toast.LENGTH_SHORT).show()
+                        },
+                        colors = itemColors,
+                        headlineContent = { Text("Show all tips again") },
+                        supportingContent = { Text("The tips shown the first few times you use FileYo, such as how to select text while editing") },
+                        leadingContent = { Icon(Icons.Outlined.Lightbulb, null) },
+                    )
+                    SettingsHairline()
+                    ListItem(
+                        colors = itemColors,
+                        headlineContent = { Text("${stringResource(R.string.app_name)} $version") },
+                        supportingContent = { Text("${stringResource(R.string.app_tagline)}. Built on Libreon 1.1.1, LibreOffice and PDFium.") },
+                    )
+                    SettingsHairline()
+                    ListItem(
+                        modifier = Modifier.selectable(selected = false, role = Role.Button, onClick = onLicenses),
+                        colors = itemColors,
+                        headlineContent = { Text("Open-source licenses") },
+                    )
+                    SettingsHairline()
+                    ListItem(
+                        colors = itemColors,
+                        headlineContent = { Text("Opening attachments") },
+                        supportingContent = { Text("Select FileYo and choose Always when Android asks which app to use. If a file opens elsewhere, clear that app’s defaults in Android settings.") },
+                    )
+                }
+
+                Spacer(Modifier.height(12.dp))
             }
         }
         }
@@ -197,11 +258,32 @@ fun SettingsScreen(settings: Settings, onLicenses: () -> Unit, onDismiss: () -> 
 }
 
 @Composable
-private fun SectionTitle(text: String) {
-    Text(
-        text,
-        Modifier.padding(start = 16.dp, top = 16.dp, bottom = 4.dp),
-        style = MaterialTheme.typography.titleSmall,
-        color = MaterialTheme.colorScheme.primary,
+private fun SettingsGroup(title: String, content: @Composable ColumnScope.() -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            title.uppercase(Locale.ROOT),
+            Modifier.padding(start = 16.dp),
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = 0.8.sp,
+            color = MaterialTheme.colorScheme.primary,
+        )
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(22.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerLowest,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        ) {
+            Column(content = content)
+        }
+    }
+}
+
+@Composable
+private fun SettingsHairline() {
+    HorizontalDivider(
+        modifier = Modifier.padding(horizontal = 16.dp),
+        thickness = 0.5.dp,
+        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
     )
 }

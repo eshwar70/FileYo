@@ -4,15 +4,37 @@ import android.net.Uri
 import android.text.format.Formatter
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Description
+import androidx.compose.material.icons.outlined.FileCopy
+import androidx.compose.material.icons.outlined.FolderOpen
+import androidx.compose.material.icons.outlined.GridView
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.PictureAsPdf
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.TableChart
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import dev.offlineoffice.app.doc.*
 import kotlinx.coroutines.*
@@ -32,27 +54,219 @@ internal fun ToolHub(close:()->Unit, hideUnused:Boolean) {
         "visual"->VisualCompare(back)
         "compare","search"->ReviewPane(page,back)
         "storage"->StoragePane(back)
-        else->ToolWindow("Document tools",close){
-            Column(Modifier.verticalScroll(rememberScrollState()).padding(vertical=12.dp),verticalArrangement=Arrangement.spacedBy(10.dp)){
-                @Composable fun tile(title:String,note:String,action:()->Unit){
-                    Surface(onClick=action,shape=MaterialTheme.shapes.large,color=MaterialTheme.colorScheme.surfaceContainerLow,modifier=Modifier.fillMaxWidth()){
-                        Column(Modifier.padding(16.dp)){
-                            Text(title,style=MaterialTheme.typography.titleMedium,color=MaterialTheme.colorScheme.primary)
-                            Text(note,style=MaterialTheme.typography.bodyMedium,color=MaterialTheme.colorScheme.onSurfaceVariant)
+        else->ToolWindow("Tools",close){
+            val showAll = !hideUnused || expand
+            var toolQuery by rememberSaveable { mutableStateOf("") }
+            val q = toolQuery.trim().lowercase()
+            fun List<ToolCardItem>.filtered() = if (q.isEmpty()) this else filter {
+                it.title.lowercase().contains(q) || it.note.lowercase().contains(q)
+            }
+            Column(
+                Modifier.verticalScroll(rememberScrollState()).padding(vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Offline document utilities", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    OutlinedTextField(
+                        value = toolQuery,
+                        onValueChange = { toolQuery = it.take(60) },
+                        modifier = Modifier.fillMaxWidth(),
+                        placeholder = { Text("Search tools...") },
+                        leadingIcon = { Icon(Icons.Outlined.Search, null) },
+                        singleLine = true,
+                        shape = androidx.compose.foundation.shape.CircleShape,
+                    )
+                }
+                val securityItems = listOf(
+                    ToolCardItem(
+                        icon = Icons.Outlined.Lock,
+                        title = "Lock file (protect)",
+                        note = "Add read-only editing protection to Word, Excel & PowerPoint files",
+                        onClick = { page = "lock" },
+                    ),
+                    ToolCardItem(
+                        icon = Icons.Outlined.Lock,
+                        title = "Remove file lock",
+                        note = "Remove PDF password/restrictions or Word, Excel & PowerPoint editing locks",
+                        isUnlockIcon = true,
+                        onClick = { page = "unlock" },
+                    ),
+                ).filtered()
+                if (securityItems.isNotEmpty()) ToolSectionCard(title = "Security", items = securityItems)
+                val editItems = buildList {
+                    add(
+                        ToolCardItem(
+                            icon = Icons.Outlined.PictureAsPdf,
+                            title = "PDF organizer",
+                            note = "Merge, split, stamp and create handouts",
+                            onClick = { page = "pdf" },
+                        ),
+                    )
+                    if (showAll || q.isNotEmpty()) {
+                        add(
+                            ToolCardItem(
+                                icon = Icons.Outlined.TableChart,
+                                title = "Excel rows",
+                                note = "Enter data or edit rows in a workbook copy",
+                                onClick = { page = "rows" },
+                            ),
+                        )
+                    }
+                }.filtered()
+                if (editItems.isNotEmpty()) ToolSectionCard(title = "Edit & Organize", items = editItems)
+                val compareItems = buildList {
+                    add(
+                        ToolCardItem(
+                            icon = Icons.Outlined.Description,
+                            title = "Compare documents",
+                            note = "Check two saved files for text changes or exact duplicates",
+                            onClick = { page = "compare" },
+                        ),
+                    )
+                    add(
+                        ToolCardItem(
+                            icon = Icons.Outlined.GridView,
+                            title = "Compare pages",
+                            note = "Compare two PDFs or images side by side",
+                            onClick = { page = "visual" },
+                        ),
+                    )
+                    if (showAll || q.isNotEmpty()) {
+                        add(
+                            ToolCardItem(
+                                icon = Icons.Outlined.Search,
+                                title = "Search documents",
+                                note = "Search text and find duplicates in selected local files",
+                                onClick = { page = "search" },
+                            ),
+                        )
+                    }
+                }.filtered()
+                if (compareItems.isNotEmpty()) ToolSectionCard(title = "Compare & Find", items = compareItems)
+                if (showAll || q.isNotEmpty()) {
+                    val storageItems = listOf(
+                        ToolCardItem(
+                            icon = Icons.Outlined.FileCopy,
+                            title = "Sync copies",
+                            note = "Keep a second folder up to date without overwriting changes",
+                            onClick = { page = "sync" },
+                        ),
+                        ToolCardItem(
+                            icon = Icons.Outlined.FolderOpen,
+                            title = "Device storage",
+                            note = "Check local copies and temporary data",
+                            onClick = { page = "storage" },
+                        ),
+                    ).filtered()
+                    if (storageItems.isNotEmpty()) ToolSectionCard(title = "Storage & Sync", items = storageItems)
+                } else {
+                    TextButton(
+                        onClick = { expand = true },
+                        modifier = Modifier.padding(start = 4.dp),
+                    ) { Text("Show more tools") }
+                }
+            }
+        }
+    }
+}
+
+private data class ToolCardItem(
+    val icon: ImageVector,
+    val title: String,
+    val note: String,
+    val isUnlockIcon: Boolean = false,
+    val onClick: () -> Unit,
+)
+
+@Composable
+private fun ToolSectionCard(title: String, items: List<ToolCardItem>) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(
+            title,
+            modifier = Modifier.padding(start = 16.dp),
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.primary,
+        )
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(24.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerLow,
+        ) {
+            Column {
+                items.forEachIndexed { index, item ->
+                    if (index > 0) {
+                        HorizontalDivider(
+                            modifier = Modifier.padding(start = 68.dp, end = 16.dp),
+                            thickness = 0.5.dp,
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
+                        )
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable(role = Role.Button, onClick = item.onClick)
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(14.dp),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            if (item.isUnlockIcon) {
+                                val iconTint = MaterialTheme.colorScheme.primary
+                                Canvas(Modifier.size(20.dp)) {
+                                    val sw = 1.8.dp.toPx()
+                                    val stroke = Stroke(sw, cap = StrokeCap.Round)
+                                    drawRoundRect(
+                                        color = iconTint,
+                                        topLeft = Offset(size.width * 0.2f, size.height * 0.45f),
+                                        size = Size(size.width * 0.6f, size.height * 0.45f),
+                                        cornerRadius = CornerRadius(2.5.dp.toPx()),
+                                        style = stroke,
+                                    )
+                                    drawArc(
+                                        color = iconTint,
+                                        startAngle = 180f,
+                                        sweepAngle = 155f,
+                                        useCenter = false,
+                                        topLeft = Offset(size.width * 0.30f, size.height * 0.08f),
+                                        size = Size(size.width * 0.40f, size.height * 0.50f),
+                                        style = stroke,
+                                    )
+                                    drawLine(
+                                        color = iconTint,
+                                        start = Offset(size.width * 0.30f, size.height * 0.33f),
+                                        end = Offset(size.width * 0.30f, size.height * 0.45f),
+                                        strokeWidth = sw,
+                                        cap = StrokeCap.Round,
+                                    )
+                                }
+                            } else {
+                                Icon(
+                                    item.icon,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(20.dp),
+                                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                )
+                            }
+                        }
+                        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                item.title,
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                            Text(
+                                item.note,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
                         }
                     }
-                }
-                tile("Compare documents","Check two saved files for text changes or exact duplicates"){page="compare"}
-                tile("Compare pages","Compare two PDFs or images side by side"){page="visual"}
-                tile("PDF organizer","Merge, split, stamp and create handouts"){page="pdf"}
-                tile("Remove file lock","Remove PDF password/restrictions or Word, Excel & PowerPoint editing locks"){page="unlock"}
-                tile("Lock file (protect)","Add read-only editing protection to Word, Excel & PowerPoint files"){page="lock"}
-                if(hideUnused && !expand) TextButton({expand=true}){Text("Show more tools")}
-                else {
-                    tile("Search documents","Search text and find duplicates in selected local files"){page="search"}
-                    tile("Excel rows","Enter data or edit rows in a workbook copy"){page="rows"}
-                    tile("Sync copies","Keep a second folder up to date without overwriting changes"){page="sync"}
-                    tile("Device storage","Check local copies and temporary data"){page="storage"}
                 }
             }
         }
