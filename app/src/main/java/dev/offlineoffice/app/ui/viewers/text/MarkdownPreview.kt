@@ -19,6 +19,7 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.viewinterop.AndroidView
 import dev.offlineoffice.app.text.MarkdownRenderer
 import dev.offlineoffice.app.text.PreviewColors
+import dev.offlineoffice.app.ui.LocalAmoled
 import dev.offlineoffice.app.ui.LocalDarkTheme
 import java.io.ByteArrayInputStream
 import kotlinx.coroutines.Dispatchers
@@ -34,12 +35,13 @@ import kotlinx.coroutines.withContext
 fun MarkdownPreview(markdown: String, onLink: (String) -> Unit, modifier: Modifier = Modifier) {
     val scheme = MaterialTheme.colorScheme
     val dark = LocalDarkTheme.current
+    val amoled = LocalAmoled.current
     val colors = PreviewColors(
         background = scheme.surface.hex(),
         text = scheme.onSurface.hex(),
         muted = scheme.onSurfaceVariant.hex(),
         border = scheme.outlineVariant.hex(),
-        codeBackground = scheme.surfaceContainerHighest.hex(),
+        codeBackground = if (amoled) "#0E1319" else scheme.surfaceContainerHighest.hex(),
         link = scheme.primary.hex(),
         dark = dark,
     )
@@ -70,9 +72,16 @@ private fun lockedDownWebView(context: android.content.Context, onLink: (String)
         javaScriptCanOpenWindowsAutomatically = false
         allowFileAccess = false
         allowContentAccess = false
+        @Suppress("DEPRECATION")
+        allowFileAccessFromFileURLs = false
+        @Suppress("DEPRECATION")
+        allowUniversalAccessFromFileURLs = false
+        @Suppress("DEPRECATION")
+        databaseEnabled = false
         blockNetworkLoads = true
         blockNetworkImage = true
         domStorageEnabled = false
+        cacheMode = android.webkit.WebSettings.LOAD_NO_CACHE
         safeBrowsingEnabled = false
         setGeolocationEnabled(false)
         setSupportMultipleWindows(false)

@@ -148,6 +148,9 @@ class PdfSession(override val tabId: String) : DocumentSession, SaveAdvice, Docu
             }
             lockedSnapshot = snapshot
             _locked.value = true
+        } catch (e: Throwable) {
+            snapshot.delete()
+            throw e
         }
     }
 
@@ -625,6 +628,7 @@ class PdfSession(override val tabId: String) : DocumentSession, SaveAdvice, Docu
             withContext(thread) {
                 document?.close()
                 document = null
+                password = null
                 lockedSnapshot?.delete()
                 lockedSnapshot = null
                 renderCache.evictAll()

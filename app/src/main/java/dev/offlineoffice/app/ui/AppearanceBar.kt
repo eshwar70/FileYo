@@ -28,9 +28,12 @@ internal fun AppearanceBar(selected:ThemeMode, initialScroll:Int, select:(ThemeM
     val scroll=rememberScrollState(initialScroll)
     val large=LocalDensity.current.fontScale>1.18f || LocalConfiguration.current.screenWidthDp<350
     val wide=if(large)Modifier.horizontalScroll(scroll) else Modifier
+    val amoled=LocalAmoled.current
+    val trackBg=if(amoled) Color(0xFF141B23) else colors.surfaceContainer
     Row(
         Modifier.fillMaxWidth().padding(horizontal=16.dp,vertical=12.dp)
-            .clip(shape).background(colors.surfaceContainer)
+            .clip(shape).background(trackBg)
+            .then(if(amoled) Modifier.border(1.dp,colors.outlineVariant.copy(alpha=0.8f),shape) else Modifier)
             .then(wide).padding(3.dp).selectableGroup(),
         verticalAlignment=Alignment.CenterVertically,
     ){

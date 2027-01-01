@@ -16,6 +16,8 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
+import androidx.compose.ui.graphics.Color
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -92,9 +94,11 @@ fun FontSettings() {
         )
     }
 
+    val itemColors = ListItemDefaults.colors(containerColor = Color.Transparent)
     Column {
         ListItem(
             modifier = Modifier.selectable(selected = false, enabled = !busy, role = Role.Button) { pick.launch(arrayOf("*/*")) },
+            colors = itemColors,
             headlineContent = { Text(if (busy) "Adding fonts…" else "Add fonts") },
             supportingContent = {
                 Text("Font files (.ttf, .otf or .ttc) for Word, Excel and PowerPoint documents, for example for your language or a font a document uses")
@@ -103,6 +107,7 @@ fun FontSettings() {
         )
         fonts.forEach { font ->
             ListItem(
+                colors = itemColors,
                 headlineContent = { Text(font.name) },
                 supportingContent = { Text(font.file.name) },
                 leadingContent = { Icon(Icons.Outlined.TextFields, null) },

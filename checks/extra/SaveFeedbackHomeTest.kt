@@ -42,7 +42,7 @@ class RoutesHomeTest : SaveFixture(){
         Robolectric.buildActivity(ComponentActivity::class.java).setup().use{ c->
             val a=c.get()
             val resolver=shadowOf(a.contentResolver)
-            a.setContent{ConvertFiles(app.tabs,show.value,{show.value=false},{fail(it)}){fail("Canceled")}}
+            a.setContent{ConvertFiles(app.tabs,show.value,{show.value=false},{fail(it)},savedCopy={fail("Canceled")})}
             val wm=Class.forName("android.view.WindowManagerGlobal")
             val manager=wm.getMethod("getInstance").invoke(null)
             fun tap(label:String){
@@ -93,7 +93,7 @@ class SaveFeedbackHomeTest : SaveFixture(){
             val a=c.get()
             val resolver=shadowOf(a.contentResolver)
             a.setContent{
-                ConvertFiles(app.tabs,show.value,{show.value=false},{messages.add(it)}){checks++}
+                ConvertFiles(app.tabs,show.value,{show.value=false},{messages.add(it)},savedCopy={checks++})
             }
             var code=0
             fun next():Intent{

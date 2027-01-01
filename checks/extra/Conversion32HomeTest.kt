@@ -55,7 +55,10 @@ class Conversion32HomeTest : MotionFixture(){
             val views=wm.getDeclaredField("mViews").apply{isAccessible=true}.get(wm.getMethod("getInstance").invoke(null)) as List<*>
             val root=views.last() as View
             image(root,"narrow32")
-            assertTrue(clickLabel(root,"Next"))
+            val nextEdge=checkNotNull(find(checkNotNull(compose(root)).second) {
+                it.config.getOrNull(SemanticsActions.OnClick)?.label=="Excel"
+            })
+            assertTrue(nextEdge.config[SemanticsActions.OnClick].action?.invoke()==true)
             repeat(4){idle()}
             assertTrue(clickLabel(root,"Find"))
             repeat(4){idle()}

@@ -307,7 +307,7 @@ internal fun SlideShow(session: OfficeSession, close: () -> Unit) {
             val ready=local
             when{
                 failed->Text("Could not play this embedded MP4 on this device.",color=Color.White)
-                ready==null->CircularProgressIndicator()
+                ready==null->CircularProgressIndicator(color=Color.White)
                 else->AndroidView(factory={ctx->
                     VideoView(ctx).apply{
                         player=this

@@ -1,5 +1,18 @@
 # FileYo changes
 
+## 3.2.9 · Build 39
+
+- **AMOLED contrast fixes:** Restored Warm Slate Blue surface container elevation (`#0A0E13`–`#1A222B`) and `errorContainer`/`onErrorContainer` in `Theme.kt`, plus fixed dark-on-dark/invisible controls across Home, Tab Switcher, Settings, Appearance Bar, Font Settings, Tool Hub, Lock/Unlock dialogs, Templates, PDF Viewer/MarkBox/Pages, CSV Table, Find & Replace, Markdown Preview, and Slideshow.
+- **Security hardening:** Added password byte zeroing, safe ZIP entry validation, bounded entry/archive decompression limits, and XML secure processing in `FileLock`/`FileUnlock`; cleaned up PDF snapshot/password on failure and close; tightened path validation in `FileAccess`, `TempExports`, and `VersionHistory`; hardened `MarkdownPreview` WebView settings and `MainActivity` saved-state restoration / private-mode export cache cleanup.
+
+## 3.2.8 · Build 38
+
+- **PDF viewer:** Added a floating bottom tool pill and a page preview bubble on the mini scrubber.
+- **Home & chrome:** Added inline status pill badges on Home and unified One UI dialog, sheet, and editor chrome.
+- **Office security:** Added batch Lock/Unlock for Office files and a low-storage headroom check before unpacking Office archives.
+- **Notes & versions:** Added smart auto-save for `.txt`/`.md` notes and a direct atomic `VersionHistory.restoreTo` helper.
+- **Tests:** Updated UI tests for the Library header, bottom pill, and swipe-only Convert carousel.
+
 ## 3.2.7 · Build 37
 
 Refreshed the app with a **Warm Slate Blue AMOLED** dark theme and a **Samsung One UI 7** light palette, an uninterrupted bottom navigation pill with a detached `+` orb, a finger-tracking **Convert** carousel with Version A file-type icons, a grouped **Tool Hub**, a cleaner **Settings** screen preserving all real settings and the existing theme wipe animation, and a collapsible **PDF page scrubber**.

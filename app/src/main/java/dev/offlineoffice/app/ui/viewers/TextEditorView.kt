@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 package dev.offlineoffice.app.ui.viewers
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -14,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.Redo
 import androidx.compose.material.icons.automirrored.outlined.Undo
@@ -285,7 +287,11 @@ fun TextEditorView(session: TextSession) {
                     onClose = { find.visible = false },
                 )
             }
-            HorizontalDivider()
+            HorizontalDivider(
+                modifier = Modifier.padding(horizontal = 8.dp),
+                thickness = 0.5.dp,
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
+            )
             Box(Modifier.weight(1f).fillMaxWidth().clipToBounds()) {
                 when {
                     mode is Mode.Huge -> HugeFileChooser(
@@ -365,6 +371,12 @@ private fun Toolbar(
     onFormatJson: () -> Unit,
 ) {
     val mode = session.mode
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceContainerLowest,
+        shape = RoundedCornerShape(18.dp),
+        border = BorderStroke(0.8.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
+    ) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         if (editable) {
             IconButton(onClick = session::undo, enabled = session.canUndo) { Icon(Icons.AutoMirrored.Outlined.Undo, "Undo") }
@@ -394,6 +406,7 @@ private fun Toolbar(
         }
         Spacer(Modifier.weight(1f))
         MoreMenu(session, canGoToLine = mode !is Mode.Huge && (pane == Pane.TEXT || pane == Pane.SPLIT || !editable), onGoToLine, onEncoding)
+    }
     }
 }
 
@@ -500,8 +513,13 @@ private fun StatusLine(session: TextSession, stats: EditorStats, readOnlyLines: 
         is Mode.ReadOnly -> (readOnlyLines?.let { "${nf.format(it)} lines · " } ?: "") + formatSize(mode.sizeBytes)
         is Mode.Huge -> formatSize(mode.sizeBytes)
     }
-    Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceContainerLowest,
+        shape = RoundedCornerShape(16.dp),
+        border = BorderStroke(0.8.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
+    ) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(left, Modifier.weight(1f), style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (session.lossy) {
                 Text("Undecodable bytes replaced", Modifier.padding(end = 8.dp), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error)

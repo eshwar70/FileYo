@@ -110,7 +110,14 @@ class FileAccess(private val context: Context) {
     fun hasPersistedGrant(uri: Uri): Boolean =
         resolver.persistedUriPermissions.any { it.uri == uri && it.isReadPermission }
 
-    fun workingDir(tabId: String): File = File(context.filesDir, "working/$tabId").apply { mkdirs() }
+    private fun safeTabDir(tabId: String): File {
+        require(tabId.isNotBlank() && File(tabId).name == tabId && tabId != "." && tabId != ".." && '\\' !in tabId && '\u0000' !in tabId) {
+            "Invalid tab id"
+        }
+        return File(context.filesDir, "working/$tabId")
+    }
+
+    fun workingDir(tabId: String): File = safeTabDir(tabId).apply { mkdirs() }
 
     /** Copies the document into private storage so it outlives a temporary grant. */
     suspend fun copyToPrivate(uri: Uri, tabId: String, displayName: String): File = withContext(Dispatchers.IO) {
@@ -130,7 +137,7 @@ class FileAccess(private val context: Context) {
     }
 
     fun deleteWorkingDir(tabId: String) {
-        File(context.filesDir, "working/$tabId").deleteRecursively()
+        safeTabDir(tabId).deleteRecursively()
     }
 
     /**

@@ -56,7 +56,12 @@ internal class EngineCache(private val dir: File, private val size: Long, privat
         if (temp.exists() && !temp.delete()) throw IOException("Office cache unavailable.")
         if (matches(library) && library.setReadOnly()) return library
         if (library.exists() && !library.delete()) throw IOException("Cannot refresh Office cache.")
-        if (dir.usableSpace < size) throw IOException("Free at least 162 MB to prepare Office, then retry.")
+        val availableBytes = dir.usableSpace
+        if (availableBytes < size || availableBytes - size < HEADROOM_BYTES) {
+            val neededMb = (size / BYTES_PER_MB) + (HEADROOM_BYTES / BYTES_PER_MB) + 1L
+            val availableMb = availableBytes / BYTES_PER_MB
+            throw IOException("Not enough storage to prepare Office: need at least $neededMb MB free, but only $availableMb MB is available.")
+        }
         if (!temp.createNewFile()) throw IOException("Cannot prepare Office cache.")
         try {
             write(temp)
@@ -66,5 +71,10 @@ internal class EngineCache(private val dir: File, private val size: Long, privat
         } finally {
             temp.delete()
         }
+    }
+
+    private companion object {
+        const val BYTES_PER_MB = 1024L * 1024L
+        const val HEADROOM_BYTES = 16L * BYTES_PER_MB
     }
 }

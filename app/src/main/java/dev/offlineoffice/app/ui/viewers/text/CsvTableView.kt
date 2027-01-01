@@ -34,12 +34,14 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import dev.offlineoffice.app.text.CsvParser
+import dev.offlineoffice.app.ui.LocalAmoled
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -118,12 +120,18 @@ fun CsvTableView(text: String) {
 private fun CsvRow(number: Int, cells: List<String>, first: Int, widths: List<Dp>, numberWidth: Dp, show: (Detail) -> Unit) {
     val header = number == 1
     val colors = MaterialTheme.colorScheme
-    val bg = if (header) colors.surfaceContainerHigh else colors.surface
+    val amoled = LocalAmoled.current
+    val bg = when {
+        header && amoled -> Color(0xFF0E1319)
+        header -> colors.surfaceContainerHigh
+        else -> colors.surface
+    }
+    val gutterBg = if (amoled) Color(0xFF0A0E13) else colors.surfaceContainer
     val style = MaterialTheme.typography.bodySmall.let { if (header) it.copy(fontWeight = FontWeight.SemiBold) else it }
     Row(Modifier.background(bg).height(androidx.compose.foundation.layout.IntrinsicSize.Min)) {
         Text(
             number.toString(),
-            Modifier.width(numberWidth).fillMaxHeight().background(colors.surfaceContainer)
+            Modifier.width(numberWidth).fillMaxHeight().background(gutterBg)
                 .border(0.5.dp, colors.outlineVariant).padding(horizontal = 6.dp, vertical = 4.dp),
             style = MaterialTheme.typography.labelSmall,
             color = colors.onSurfaceVariant,

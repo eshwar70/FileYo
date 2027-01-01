@@ -76,6 +76,14 @@ class Settings(context: Context) {
         prefs.edit().putBoolean("autoSave", value).apply()
     }
 
+    private val _autoSaveNotes = MutableStateFlow(prefs.getBoolean("autoSaveNotes", false))
+    val autoSaveNotes: StateFlow<Boolean> = _autoSaveNotes.asStateFlow()
+
+    fun setAutoSaveNotes(value: Boolean) {
+        _autoSaveNotes.value = value
+        prefs.edit().putBoolean("autoSaveNotes", value).apply()
+    }
+
     private val _keepEngineUnpacked = MutableStateFlow(prefs.getBoolean("keepEngineUnpacked", false)).also {
         CompactStorage.keepUnpacked = it.value
     }

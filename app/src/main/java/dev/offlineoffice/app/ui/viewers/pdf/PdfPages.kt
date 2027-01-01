@@ -433,7 +433,7 @@ private fun Thumbnail(
                 .fillMaxWidth()
                 .aspectRatio(size.width / size.height)
                 .background(if (night) Color.Black else Color.White)
-                .border(if (highlighted) 3.dp else 1.dp, if (highlighted) MaterialTheme.colorScheme.primary else Color.LightGray),
+                .border(if (highlighted) 3.dp else 1.dp, if (highlighted) MaterialTheme.colorScheme.primary else if (night) Color(0xFF232B34) else Color.LightGray),
         ) {
             bitmap?.let { Image(it.asImageBitmap(), "Page ${index + 1}", Modifier.fillMaxSize(), colorFilter = if (night) nightFilter else null) }
             if (checked) {

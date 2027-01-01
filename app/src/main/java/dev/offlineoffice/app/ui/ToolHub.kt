@@ -4,6 +4,7 @@ import android.net.Uri
 import android.text.format.Formatter
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -32,6 +33,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
@@ -187,10 +189,12 @@ private fun ToolSectionCard(title: String, items: List<ToolCardItem>) {
             style = MaterialTheme.typography.titleSmall,
             color = MaterialTheme.colorScheme.primary,
         )
+        val amoled = LocalAmoled.current
         Surface(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(24.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerLow,
+            color = if (amoled) Color(0xFF0E1319) else MaterialTheme.colorScheme.surfaceContainerLow,
+            border = if (amoled) BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant) else null,
         ) {
             Column {
                 items.forEachIndexed { index, item ->
@@ -213,7 +217,10 @@ private fun ToolSectionCard(title: String, items: List<ToolCardItem>) {
                             modifier = Modifier
                                 .size(38.dp)
                                 .clip(RoundedCornerShape(12.dp))
-                                .background(MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)),
+                                .background(
+                                    if (amoled) MaterialTheme.colorScheme.primaryContainer
+                                    else MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f),
+                                ),
                             contentAlignment = Alignment.Center,
                         ) {
                             if (item.isUnlockIcon) {

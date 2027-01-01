@@ -38,9 +38,11 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -57,6 +59,8 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import dev.offlineoffice.app.session.MarkGeometry
 import dev.offlineoffice.app.session.PdfMark
+import dev.offlineoffice.app.ui.LocalAmoled
+import dev.offlineoffice.app.ui.LocalDarkTheme
 import kotlin.math.roundToInt
 
 private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { typeface = Typeface.SANS_SERIF }
@@ -94,6 +98,9 @@ fun MarkBox(state: PdfViewerState, mark: PdfMark, scale: Float, selected: Boolea
                 val focus = remember { FocusRequester() }
                 LaunchedEffect(mark.id) { focus.requestFocus() }
                 val fontPx = MarkGeometry.fontSizeFor(mark.rect) * scale
+                val darkInkOnDarkPage = LocalDarkTheme.current && Color(mark.argb).luminance() < 0.25f
+                val fieldBg = if (darkInkOnDarkPage) Color(0xE6FFFDE7) else Color(0x22448AFF)
+                val cursorColor = if (darkInkOnDarkPage) Color.Black else MaterialTheme.colorScheme.primary
                 BasicTextField(
                     value = mark.text,
                     onValueChange = { text ->
@@ -108,9 +115,10 @@ fun MarkBox(state: PdfViewerState, mark: PdfMark, scale: Float, selected: Boolea
                         fontFamily = FontFamily.SansSerif,
                         color = Color(mark.argb),
                     ),
+                    cursorBrush = SolidColor(cursorColor),
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                     keyboardActions = KeyboardActions(onDone = { state.commitMark(current) }),
-                    modifier = Modifier.fillMaxSize().background(Color(0x22448AFF)).focusRequester(focus),
+                    modifier = Modifier.fillMaxSize().background(fieldBg).focusRequester(focus),
                 )
             } else {
                 Canvas(Modifier.fillMaxSize().semantics { contentDescription = mark.text.ifEmpty { "Text mark" } }) {
@@ -192,7 +200,8 @@ fun MarkBox(state: PdfViewerState, mark: PdfMark, scale: Float, selected: Boolea
 /** Always visible, including when the mark itself is close to the edge of the page. */
 @Composable
 internal fun MarkActions(state: PdfViewerState, mark: PdfMark) {
-    Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
+    val barColor = if (LocalAmoled.current) Color(0xFF0E1319) else MaterialTheme.colorScheme.surfaceContainer
+    Surface(color = barColor) {
         Row(
             Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 4.dp),
             verticalAlignment = Alignment.CenterVertically,

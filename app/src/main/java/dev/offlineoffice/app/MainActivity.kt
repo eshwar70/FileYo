@@ -147,13 +147,19 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         // The activity may be recreated (e.g. a window resize) while the save picker is open.
-        savedInstanceState?.getString("pendingExport")?.takeIf { it.isNotBlank() }?.let { pendingExport = File(cacheDir, "export/" + File(it).name) }
-        pendingSaveAs = savedInstanceState?.getStringArray(KEY_PENDING_SAVE_AS)?.let { it[0] to it[1] }
-        pendingNewFile = savedInstanceState?.getStringArray(KEY_PENDING_NEW_FILE)?.let { NewFile(it[0], it[1], it[2].ifEmpty { null }) }
+        savedInstanceState?.getString("pendingExport")?.takeIf { it.isNotBlank() }?.let { raw ->
+            val safeName = File(raw).name
+            if (safeName.isNotBlank() && safeName != "." && safeName != "..") pendingExport = File(cacheDir, "export/$safeName")
+        }
+        pendingSaveAs = savedInstanceState?.getStringArray(KEY_PENDING_SAVE_AS)?.takeIf { it.size >= 2 }?.let { it[0] to it[1] }
+        pendingNewFile = savedInstanceState?.getStringArray(KEY_PENDING_NEW_FILE)?.takeIf { it.size >= 3 }?.let { NewFile(it[0], it[1], it[2].ifEmpty { null }) }
         setContent { dev.offlineoffice.app.ui.Personalize {
             val privateMode by app.settings.privateMode.collectAsState()
             androidx.compose.runtime.LaunchedEffect(privateMode) {
-                if (privateMode) clearShareCache()
+                if (privateMode) {
+                    clearShareCache()
+                    File(cacheDir, "export").deleteRecursively()
+                }
             }
             androidx.compose.runtime.SideEffect {
                 val secure=android.view.WindowManager.LayoutParams.FLAG_SECURE

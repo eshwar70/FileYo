@@ -42,15 +42,16 @@ fun AppTheme(dark: Boolean = isSystemInDarkTheme(), amoled:Boolean=LocalAmoled.c
     }
 }
 
-// Avoid Material elevation overlays tinting black backgrounds on OLED panels.
+// Keep pure OLED black for main canvas/surface while giving containers subtle slate elevation
+// and keeping surfaceTint black so Material elevation overlays never wash out OLED panels.
 internal val amoledColors = darkColorScheme(
         primary = Color(0xffA6BDD4), onPrimary = Color(0xff101D2B),
         primaryContainer = Color(0xff172432), onPrimaryContainer = Color(0xffCBD9E8),
         surface = Color.Black, background = Color.Black, surfaceTint = Color.Black,
-        surfaceBright = Color.Black, surfaceDim = Color.Black,
-        surfaceContainerLowest = Color.Black, surfaceContainerLow = Color.Black,
-        surfaceContainer = Color.Black, surfaceContainerHigh = Color.Black,
-        surfaceContainerHighest = Color.Black, surfaceVariant = Color.Black,
+        surfaceBright = Color(0xff1E262E), surfaceDim = Color.Black,
+        surfaceContainerLowest = Color.Black, surfaceContainerLow = Color(0xff0A0E13),
+        surfaceContainer = Color(0xff0E1319), surfaceContainerHigh = Color(0xff131920),
+        surfaceContainerHighest = Color(0xff1A222B), surfaceVariant = Color(0xff161D25),
         onSurface = Color(0xffE3E8EE), onBackground = Color(0xffE3E8EE),
         onSurfaceVariant = Color(0xff95A3B2),
         secondary=Color(0xffB9C6D6),onSecondary=Color(0xff1B2836),
@@ -58,6 +59,7 @@ internal val amoledColors = darkColorScheme(
         tertiary=Color(0xffC8BFD6),onTertiary=Color(0xff2B2238),
         tertiaryContainer=Color(0xff2A2434),onTertiaryContainer=Color(0xffE2DCEB),
         error=Color(0xffFFB4AB),onError=Color(0xff5B190F),
+        errorContainer=Color(0xff4E1814),onErrorContainer=Color(0xffFFDAD6),
         inverseSurface=Color(0xffE3E8EE),inverseOnSurface=Color(0xff16212C),inversePrimary=Color(0xff3A5470),
         outlineVariant = Color(0xff232B34), outline = Color(0xff6D7C8B),
     )

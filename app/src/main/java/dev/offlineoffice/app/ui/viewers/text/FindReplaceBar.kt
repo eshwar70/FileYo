@@ -35,8 +35,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
+import dev.offlineoffice.app.ui.LocalAmoled
 
 /**
  * Find/replace state shared by the bar and the views. [matches] are character offsets in the
@@ -78,7 +80,8 @@ fun FindReplaceBar(
 ) {
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { focus.requestFocus() }
-    Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
+    val barColor = if (LocalAmoled.current) Color(0xFF0E1319) else MaterialTheme.colorScheme.surfaceContainer
+    Surface(color = barColor) {
         Column(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 OutlinedTextField(

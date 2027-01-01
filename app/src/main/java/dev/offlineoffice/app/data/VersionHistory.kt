@@ -24,7 +24,7 @@ internal class VersionHistory(private val root: File, private val limit: Long = 
     }
 
     fun record(uri: String, name: String, source: InputStream, retain:Int=5) = synchronized(lock) {
-        require(name.isNotBlank() && File(name).name == name && name != "." && name != "..")
+        require(name.isNotBlank() && File(name).name == name && name != "." && name != ".." && '\\' !in name && '\u0000' !in name)
         val key = MessageDigest.getInstance("SHA-256").digest(uri.toByteArray())
             .joinToString("") { "%02x".format(it) }
         val pending = File(root, ".pending")
@@ -61,6 +61,37 @@ internal class VersionHistory(private val root: File, private val limit: Long = 
             }
         } finally {
             pending.deleteRecursively()
+        }
+    }
+
+    /** Restores a previously recorded version to [target] atomically, rejecting path traversal. */
+    fun restoreTo(uri: String, versionName: String, target: File): Boolean = synchronized(lock) {
+        if (versionName.isBlank() || File(versionName).name != versionName || versionName == "." || versionName == ".." || '\\' in versionName || '\u0000' in versionName) {
+            return@synchronized false
+        }
+        val key = MessageDigest.getInstance("SHA-256").digest(uri.toByteArray())
+            .joinToString("") { "%02x".format(it) }
+        val source = entries().firstOrNull { entry ->
+            val dir = entry.file.parentFile ?: return@firstOrNull false
+            dir.name.substringAfter('-').startsWith("$key-") && entry.file.name == versionName
+        }?.file ?: return@synchronized false
+        if (!source.isFile || source.length() <= 0L) return@synchronized false
+        val rootPath = root.canonicalFile.toPath()
+        if (!source.canonicalFile.toPath().startsWith(rootPath)) return@synchronized false
+        val parent = target.parentFile ?: return@synchronized false
+        if (!parent.exists() && !parent.mkdirs()) return@synchronized false
+        val temp = File(parent, ".${target.name}.${UUID.randomUUID()}.tmp")
+        try {
+            source.inputStream().use { input ->
+                temp.outputStream().use { out ->
+                    input.copyTo(out)
+                    out.fd.sync()
+                }
+            }
+            if (temp.length() <= 0L) return@synchronized false
+            temp.renameTo(target)
+        } finally {
+            if (temp.exists()) temp.delete()
         }
     }
 

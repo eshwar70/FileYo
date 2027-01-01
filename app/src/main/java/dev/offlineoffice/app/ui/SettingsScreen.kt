@@ -77,6 +77,7 @@ fun SettingsScreen(settings: Settings, onLicenses: () -> Unit, onDismiss: () -> 
     val theme by settings.theme.collectAsState()
     val darkPages by settings.darkPages.collectAsState()
     val autoSave by settings.autoSave.collectAsState()
+    val autoSaveNotes by settings.autoSaveNotes.collectAsState()
     val hideUnused by settings.hideUnused.collectAsState()
     val keepEngineUnpacked by settings.keepEngineUnpacked.collectAsState()
     val tabBar by settings.tabBar.collectAsState()
@@ -172,6 +173,14 @@ fun SettingsScreen(settings: Settings, onLicenses: () -> Unit, onDismiss: () -> 
                         headlineContent = { Text("Auto-save on close") },
                         supportingContent = { Text("Eligible writable files") },
                         trailingContent = { Switch(checked = autoSave, onCheckedChange = null) },
+                    )
+                    SettingsHairline()
+                    ListItem(
+                        modifier = Modifier.toggleable(value = autoSaveNotes, role = Role.Switch, onValueChange = settings::setAutoSaveNotes),
+                        colors = itemColors,
+                        headlineContent = { Text("Auto-save notes") },
+                        supportingContent = { Text("Text & Markdown files") },
+                        trailingContent = { Switch(checked = autoSaveNotes, onCheckedChange = null) },
                     )
                     SettingsHairline()
                     SavingPreferences(settings)
@@ -271,7 +280,7 @@ private fun SettingsGroup(title: String, content: @Composable ColumnScope.() -> 
         Surface(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(22.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerLowest,
+            color = if (LocalAmoled.current) Color(0xFF0A0E13) else MaterialTheme.colorScheme.surfaceContainerLowest,
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         ) {
             Column(content = content)

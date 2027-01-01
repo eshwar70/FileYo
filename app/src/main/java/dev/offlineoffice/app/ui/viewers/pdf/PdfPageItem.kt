@@ -7,8 +7,10 @@ import dev.offlineoffice.app.session.scanWords
 
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
+import dev.offlineoffice.app.ui.LocalAmoled
 import dev.offlineoffice.app.ui.LocalDarkTheme
 import android.graphics.Bitmap
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectDragGestures
@@ -333,7 +335,11 @@ fun PdfPageItem(state: PdfViewerState, index: Int) {
             },
     ) {
         if (state.editTextMode && (runs == null || (runs.isEmpty() && fields.none { !it.readOnly }))) {
-            androidx.compose.material3.Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+            val amoled = LocalAmoled.current
+            androidx.compose.material3.Surface(
+                color = if (amoled) Color(0xFF0E1319) else MaterialTheme.colorScheme.surfaceContainerHigh,
+                border = if (amoled) BorderStroke(0.8.dp, Color(0xFF232B34)) else null,
+            ) {
                 androidx.compose.material3.Text(
                     if (runs == null) "Recognizing text…" else "No text found. Try OCR or Fill.",
                     style = MaterialTheme.typography.labelSmall,

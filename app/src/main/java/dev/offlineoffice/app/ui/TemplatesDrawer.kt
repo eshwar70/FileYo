@@ -58,7 +58,7 @@ internal fun TemplatesDrawer(
                 for (format in formats) {
                     Surface(onClick = { close(); onCreate(format.starter()) },
                         modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(19.dp),
-                        color = colors.surfaceContainerLowest, border = BorderStroke(1.dp,colors.outlineVariant)) {
+                        color = if (LocalAmoled.current) androidx.compose.ui.graphics.Color(0xFF0A0E13) else colors.surfaceContainerLowest, border = BorderStroke(1.dp,colors.outlineVariant)) {
                         Row(Modifier.padding(11.dp), verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             Box(Modifier.width(89.dp).height(92.dp)) { TemplateArt(format) }

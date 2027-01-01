@@ -75,10 +75,10 @@ public class HomeTest {
             try(OutputStream out=new FileOutputStream(new File(folder,"home.png"))) {
                 image.compress(Bitmap.CompressFormat.PNG,100,out);
             }
-            assertTrue(ToolsHomeTestKt.clickLabel(v,"Open file"));
+            assertTrue(ToolsHomeTestKt.clickLabel(v,"Open"));
             ShadowActivity activity=Shadows.shadowOf(a);
             Intent launch=activity.getNextStartedActivity();
-            assertNotNull("Open file should launch Android's picker",launch);
+            assertNotNull("Open should launch Android's picker",launch);
             assertEquals(Intent.ACTION_OPEN_DOCUMENT,launch.getAction());
             assertTrue(launch.getBooleanExtra(Intent.EXTRA_ALLOW_MULTIPLE,false));
         }

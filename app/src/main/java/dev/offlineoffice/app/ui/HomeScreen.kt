@@ -551,7 +551,9 @@ fun HomeScreen(
             }
             if(shelf==3){
                 items(active,key={"tab-"+it.id}) { tab->
-                    FileRow(tab.kind,tab.displayName,(if(tab.dirty)"Unsaved changes" else "Open")+tags[tab.uri]?.let{" · $it"}.orEmpty(),{onSelectTab(tab.id)},terms)
+                    val badge=if(tab.dirty)"Unsaved changes" else null
+                    val detail=listOf(if(tab.dirty)"" else "Open",tags[tab.uri].orEmpty()).filter{it.isNotBlank()}.joinToString(" · ")
+                    FileRow(tab.kind,tab.displayName,detail,{onSelectTab(tab.id)},terms,badge=badge)
                 }
             }else{
                 if (shelf == 2) {
@@ -582,6 +584,7 @@ fun HomeScreen(
                                                 val dest=all.indexOf(files[to].uri)
                                                 if(dest>=0 && all.remove(file.uri)){all.add(dest,file.uri);persistOrder(all)}
                                             }){
+                                        CompositionLocalProvider(LocalContentColor provides (if (checked) colors.onPrimaryContainer else colors.onSurface)) {
                                         Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp))
                                             .background(if(checked)colors.primaryContainer else colors.surface)
                                             .border(1.dp,if(checked)colors.primary else colors.outlineVariant,RoundedCornerShape(18.dp))
@@ -605,6 +608,7 @@ fun HomeScreen(
                                                 if(selected.isEmpty())IconButton({preview=file}){Icon(Icons.Outlined.Search,"Preview "+file.displayName)}
                                             }
                                         }
+                                        }
                                     }
                                     }
                                     }
@@ -619,7 +623,8 @@ fun HomeScreen(
                         visibility.targetState=index>=0
                         androidx.compose.animation.AnimatedVisibility(visibility,modifier=Modifier.zIndex(if(index>=0 && drag.source==index)2f else 0f),enter=enterRow,exit=exitRow){
                         if(selected.isNotEmpty()){
-                            FileRow(file.kind,file.displayName,status(file).ifBlank{"Tap to select"},{toggle(file)},terms){SelectionCircle(file.uri in selected)}
+                            val st=status(file)
+                            FileRow(file.kind,file.displayName,"Tap to select",{toggle(file)},terms,badge=st.ifBlank{null}){SelectionCircle(file.uri in selected)}
                         }else {
                             fun moveRecent(to: Int) {
                                 if(index>=0 && to in history.indices){
@@ -641,8 +646,10 @@ fun HomeScreen(
                             RecentMotion(rowModifier,index.coerceAtLeast(0),history.size,{share(file)},{onDelete(file.uri,file.displayName,file.size)},::moveRecent,drag){
 
                         val size = file.size?.let { Formatter.formatShortFileSize(context, it) + " · " }.orEmpty()
-                        val detail=listOf(status(file),tags[file.uri].orEmpty(),size+recentDay(file.lastOpenedAt,now),folderLabel(Uri.parse(file.uri))).filter{it.isNotBlank()}.joinToString(" · ")
-                        FileRow(file.kind, file.displayName, searchHits[file.uri]?:detail,{openFile(file)},terms,cover={
+                        val st=status(file)
+                        val hit=searchHits[file.uri]
+                        val detail=listOf(tags[file.uri].orEmpty(),size+recentDay(file.lastOpenedAt,now),folderLabel(Uri.parse(file.uri))).filter{it.isNotBlank()}.joinToString(" · ")
+                        FileRow(file.kind, file.displayName, hit?:detail,{openFile(file)},terms,badge=if(hit==null)st.ifBlank{null} else null,cover={
                             Cover(file,previews,Modifier.penPreview{if(!privateMode)preview=file}.size(if(compactRows)36.dp else 58.dp)
                                 .semantics{contentDescription="Preview "+file.displayName}.clickable{preview=file})
                         }) {
@@ -805,7 +812,16 @@ private fun Heading(title: String, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun FileRow(kind: DocumentKind, name: String, detail: String, action: () -> Unit, terms:List<String>, cover:(@Composable () -> Unit)? = null, trailing: (@Composable () -> Unit)? = null) {
+private fun FileRow(
+    kind: DocumentKind,
+    name: String,
+    detail: String,
+    action: () -> Unit,
+    terms: List<String>,
+    badge: String? = null,
+    cover: (@Composable () -> Unit)? = null,
+    trailing: (@Composable () -> Unit)? = null,
+) {
     val format = formats.find { it.kind == kind }
     val reveal=remember(terms){androidx.compose.animation.core.Animatable(if(terms.isEmpty())1f else 0f)}
     val revealDuration=if(feedbackMotionEnabled())LocalStyle.current.ms(200) else 0
@@ -833,7 +849,46 @@ private fun FileRow(kind: DocumentKind, name: String, detail: String, action: ()
             }
         },
         headlineContent = { Text(highlight(name), maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold) },
-        supportingContent = { Text(highlight(detail), maxLines = 1, overflow = TextOverflow.Ellipsis, color = palette.onSurfaceVariant) },
+        supportingContent = {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                if (!badge.isNullOrBlank()) {
+                    val isAlert = badge in setOf(
+                        "Unsaved changes",
+                        "Recovered draft",
+                        "Protected PDF",
+                        "Locked",
+                        "Locate file",
+                    )
+                    Surface(
+                        shape = CircleShape,
+                        color = if (isAlert) palette.errorContainer else palette.primaryContainer,
+                    ) {
+                        Text(
+                            text = highlight(badge),
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                            fontSize = 10.sp,
+                            lineHeight = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = if (isAlert) palette.onErrorContainer else palette.onPrimaryContainer,
+                            maxLines = 1,
+                            softWrap = false,
+                        )
+                    }
+                }
+                if (detail.isNotBlank()) {
+                    Text(
+                        highlight(detail),
+                        modifier = Modifier.weight(1f, fill = false),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        color = palette.onSurfaceVariant,
+                    )
+                }
+            }
+        },
         trailingContent = trailing,
     )
 }
@@ -968,7 +1023,7 @@ private fun QuickNewPopup(
                                 interactionSource = press,
                                 modifier = Modifier.weight(1f).pressSpring(press),
                                 shape = RoundedCornerShape(16.dp),
-                                color = colors.surfaceContainerLow,
+                                color = if (amoled) Color(0xff161D26) else colors.surfaceContainerLow,
                                 border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.7f)),
                             ) {
                                 Row(

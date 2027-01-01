@@ -35,6 +35,15 @@ private val EXCEL_EXTENSIONS = setOf("xlsx", "xlsm", "xltx", "xltm")
 private val POWERPOINT_EXTENSIONS = setOf("pptx", "pptm", "potx", "potm")
 
 private const val MAX_XML_BYTES = 16L * 1024 * 1024
+private const val MAX_ENTRIES = 10_000
+private const val MAX_ENTRY_BYTES = 256L * 1024 * 1024
+private const val MAX_TOTAL_BYTES = 512L * 1024 * 1024
+
+private fun isSafeZipEntryName(name: String): Boolean {
+    if (name.isEmpty() || name.length > 1024) return false
+    if (name.startsWith('/') || '\\' in name || '\u0000' in name) return false
+    return name.split('/').none { it == ".." }
+}
 
 private data class LockSpec(val localName: String, val description: (String) -> String)
 
@@ -92,6 +101,7 @@ private fun parseXmlSafe(xmlBytes: ByteArray): Document {
     val factory = DocumentBuilderFactory.newInstance().apply {
         isNamespaceAware = true
         isExpandEntityReferences = false
+        runCatching { setFeature(javax.xml.XMLConstants.FEATURE_SECURE_PROCESSING, true) }
         runCatching { setFeature("http://apache.org/xml/features/disallow-doctype-decl", true) }
         runCatching { setFeature("http://xml.org/sax/features/external-general-entities", false) }
         runCatching { setFeature("http://xml.org/sax/features/external-parameter-entities", false) }
@@ -102,7 +112,10 @@ private fun parseXmlSafe(xmlBytes: ByteArray): Document {
 }
 
 private fun serializeXml(doc: Document): ByteArray {
-    val transformer = TransformerFactory.newInstance().newTransformer().apply {
+    val factory = TransformerFactory.newInstance().apply {
+        runCatching { setFeature(javax.xml.XMLConstants.FEATURE_SECURE_PROCESSING, true) }
+    }
+    val transformer = factory.newTransformer().apply {
         setOutputProperty(OutputKeys.ENCODING, "UTF-8")
         setOutputProperty(OutputKeys.INDENT, "no")
     }
@@ -131,8 +144,12 @@ fun inspectOfficeLocks(file: File): List<String> {
         val found = mutableListOf<String>()
         ZipFile(file).use { zip ->
             val entries = zip.entries()
+            var entryCount = 0
             while (entries.hasMoreElements()) {
+                entryCount++
+                if (entryCount > MAX_ENTRIES) break
                 val entry = entries.nextElement()
+                if (!isSafeZipEntryName(entry.name)) continue
                 val specs = lockSpecsFor(ext, entry.name)
                 if (specs.isEmpty()) continue
                 val bytes = readBoundedEntry(zip, entry, MAX_XML_BYTES)
@@ -185,8 +202,12 @@ fun removeOfficeLocks(source: File, target: File): UnlockResult {
         ZipFile(source).use { zip ->
             // First pass: inspect and rewrite only affected XML parts in memory.
             val entries = zip.entries()
+            var entryCount = 0
             while (entries.hasMoreElements()) {
+                entryCount++
+                require(entryCount <= MAX_ENTRIES) { "Archive contains too many entries to process safely." }
                 val entry = entries.nextElement()
+                require(isSafeZipEntryName(entry.name)) { "Archive contains an unsafe entry path." }
                 if (!isKnownProtectionPart(ext, entry.name)) continue
                 val specs = lockSpecsFor(ext, entry.name)
                 val bytes = readBoundedEntry(zip, entry, MAX_XML_BYTES)
@@ -216,10 +237,14 @@ fun removeOfficeLocks(source: File, target: File): UnlockResult {
             try {
                 ZipOutputStream(temp.outputStream().buffered()).use { out ->
                     val allEntries = zip.entries()
+                    var totalCopied = 0L
+                    val buf = ByteArray(16384)
                     while (allEntries.hasMoreElements()) {
                         val entry = allEntries.nextElement()
                         val updated = modifiedParts[entry.name]
                         if (updated != null) {
+                            totalCopied += updated.size
+                            require(totalCopied <= MAX_TOTAL_BYTES) { "Expanded archive exceeds safe size limit." }
                             val newEntry = ZipEntry(entry.name).apply {
                                 if (entry.time != -1L) time = entry.time
                                 if (entry.comment != null) comment = entry.comment
@@ -238,7 +263,9 @@ fun removeOfficeLocks(source: File, target: File): UnlockResult {
                                 out.putNextEntry(copyEntry)
                                 out.closeEntry()
                             } else if (copyEntry.method == ZipEntry.STORED) {
-                                val data = zip.getInputStream(entry).use { it.readBytes() }
+                                val remaining = minOf(MAX_ENTRY_BYTES, MAX_TOTAL_BYTES - totalCopied)
+                                val data = readBoundedEntry(zip, entry, remaining)
+                                totalCopied += data.size
                                 val crc = CRC32().apply { update(data) }.value
                                 copyEntry.size = data.size.toLong()
                                 copyEntry.compressedSize = data.size.toLong()
@@ -248,7 +275,19 @@ fun removeOfficeLocks(source: File, target: File): UnlockResult {
                                 out.closeEntry()
                             } else {
                                 out.putNextEntry(copyEntry)
-                                zip.getInputStream(entry).use { it.copyTo(out) }
+                                zip.getInputStream(entry).use { input ->
+                                    var entryBytes = 0L
+                                    while (true) {
+                                        val n = input.read(buf)
+                                        if (n < 0) break
+                                        entryBytes += n
+                                        totalCopied += n
+                                        require(entryBytes <= MAX_ENTRY_BYTES && totalCopied <= MAX_TOTAL_BYTES) {
+                                            "Expanded archive exceeds safe size limit."
+                                        }
+                                        out.write(buf, 0, n)
+                                    }
+                                }
                                 out.closeEntry()
                             }
                         }

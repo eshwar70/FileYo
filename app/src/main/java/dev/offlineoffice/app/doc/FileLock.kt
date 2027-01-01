@@ -41,15 +41,30 @@ private const val SHEET_NS = "http://schemas.openxmlformats.org/spreadsheetml/20
 private const val PRES_NS = "http://schemas.openxmlformats.org/presentationml/2006/main"
 private const val LOCK_SPIN_COUNT = 100_000
 private const val LOCK_MAX_XML_BYTES = 16L * 1024 * 1024
+private const val LOCK_MAX_ENTRIES = 10_000
+private const val LOCK_MAX_ENTRY_BYTES = 256L * 1024 * 1024
+private const val LOCK_MAX_TOTAL_BYTES = 512L * 1024 * 1024
+
+private fun isSafeZipEntryNameLock(name: String): Boolean {
+    if (name.isEmpty() || name.length > 1024) return false
+    if (name.startsWith('/') || '\\' in name || '\u0000' in name) return false
+    return name.split('/').none { it == ".." }
+}
 
 private data class PasswordHash(val saltBase64: String, val hashBase64: String, val spinCount: Int)
 
 private fun hashOoxmlPassword(password: String, spinCount: Int = LOCK_SPIN_COUNT): PasswordHash {
     val salt = ByteArray(16).also { SecureRandom().nextBytes(it) }
     val digest = MessageDigest.getInstance("SHA-512")
-    digest.update(salt)
-    digest.update(password.toByteArray(Charsets.UTF_16LE))
-    var hash = digest.digest()
+    val passwordBytes = password.toByteArray(Charsets.UTF_16LE)
+    var hash: ByteArray
+    try {
+        digest.update(salt)
+        digest.update(passwordBytes)
+        hash = digest.digest()
+    } finally {
+        passwordBytes.fill(0)
+    }
     val iter = ByteArray(4)
     for (i in 0 until spinCount) {
         iter[0] = (i and 0xFF).toByte()
@@ -100,6 +115,7 @@ private fun parseXmlSafeLock(xmlBytes: ByteArray): Document {
     val factory = DocumentBuilderFactory.newInstance().apply {
         isNamespaceAware = true
         isExpandEntityReferences = false
+        runCatching { setFeature(javax.xml.XMLConstants.FEATURE_SECURE_PROCESSING, true) }
         runCatching { setFeature("http://apache.org/xml/features/disallow-doctype-decl", true) }
         runCatching { setFeature("http://xml.org/sax/features/external-general-entities", false) }
         runCatching { setFeature("http://xml.org/sax/features/external-parameter-entities", false) }
@@ -110,7 +126,10 @@ private fun parseXmlSafeLock(xmlBytes: ByteArray): Document {
 }
 
 private fun serializeXmlLock(doc: Document): ByteArray {
-    val transformer = TransformerFactory.newInstance().newTransformer().apply {
+    val factory = TransformerFactory.newInstance().apply {
+        runCatching { setFeature(javax.xml.XMLConstants.FEATURE_SECURE_PROCESSING, true) }
+    }
+    val transformer = factory.newTransformer().apply {
         setOutputProperty(OutputKeys.ENCODING, "UTF-8")
         setOutputProperty(OutputKeys.INDENT, "no")
     }
@@ -264,9 +283,13 @@ fun applyOfficeLocks(source: File, target: File, password: String? = null): Lock
     try {
         ZipFile(source).use { zip ->
             val entries = zip.entries()
+            var entryCount = 0
             while (entries.hasMoreElements()) {
+                entryCount++
+                require(entryCount <= LOCK_MAX_ENTRIES) { "Archive contains too many entries to process safely." }
                 val entry = entries.nextElement()
                 val name = entry.name
+                require(isSafeZipEntryNameLock(name)) { "Archive contains an unsafe entry path." }
                 when {
                     ext in LOCK_WORD_EXTENSIONS && name == "word/settings.xml" -> {
                         val doc = parseXmlSafeLock(readEntryBounded(zip, entry, LOCK_MAX_XML_BYTES))
@@ -303,10 +326,14 @@ fun applyOfficeLocks(source: File, target: File, password: String? = null): Lock
             try {
                 ZipOutputStream(temp.outputStream().buffered()).use { out ->
                     val allEntries = zip.entries()
+                    var totalCopied = 0L
+                    val buf = ByteArray(16384)
                     while (allEntries.hasMoreElements()) {
                         val entry = allEntries.nextElement()
                         val updated = modifiedParts[entry.name]
                         if (updated != null) {
+                            totalCopied += updated.size
+                            require(totalCopied <= LOCK_MAX_TOTAL_BYTES) { "Expanded archive exceeds safe size limit." }
                             val newEntry = ZipEntry(entry.name).apply {
                                 if (entry.time != -1L) time = entry.time
                                 if (entry.comment != null) comment = entry.comment
@@ -325,7 +352,9 @@ fun applyOfficeLocks(source: File, target: File, password: String? = null): Lock
                                 out.putNextEntry(copyEntry)
                                 out.closeEntry()
                             } else if (copyEntry.method == ZipEntry.STORED) {
-                                val data = zip.getInputStream(entry).use { it.readBytes() }
+                                val remaining = minOf(LOCK_MAX_ENTRY_BYTES, LOCK_MAX_TOTAL_BYTES - totalCopied)
+                                val data = readEntryBounded(zip, entry, remaining)
+                                totalCopied += data.size
                                 val crc = CRC32().apply { update(data) }.value
                                 copyEntry.size = data.size.toLong()
                                 copyEntry.compressedSize = data.size.toLong()
@@ -335,7 +364,19 @@ fun applyOfficeLocks(source: File, target: File, password: String? = null): Lock
                                 out.closeEntry()
                             } else {
                                 out.putNextEntry(copyEntry)
-                                zip.getInputStream(entry).use { it.copyTo(out) }
+                                zip.getInputStream(entry).use { input ->
+                                    var entryBytes = 0L
+                                    while (true) {
+                                        val n = input.read(buf)
+                                        if (n < 0) break
+                                        entryBytes += n
+                                        totalCopied += n
+                                        require(entryBytes <= LOCK_MAX_ENTRY_BYTES && totalCopied <= LOCK_MAX_TOTAL_BYTES) {
+                                            "Expanded archive exceeds safe size limit."
+                                        }
+                                        out.write(buf, 0, n)
+                                    }
+                                }
                                 out.closeEntry()
                             }
                         }

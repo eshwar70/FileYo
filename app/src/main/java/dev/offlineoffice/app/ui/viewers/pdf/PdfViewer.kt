@@ -7,8 +7,11 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -16,6 +19,7 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.calculateCentroid
 import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -28,10 +32,12 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -45,6 +51,7 @@ import androidx.compose.material.icons.automirrored.outlined.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.Undo
 import androidx.compose.material.icons.outlined.BorderColor
 import androidx.compose.material.icons.outlined.Brush
+import androidx.compose.material.icons.outlined.Checklist
 import androidx.compose.material.icons.outlined.Circle
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.CropSquare
@@ -57,6 +64,7 @@ import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.Image
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.KeyboardArrowUp
+import androidx.compose.material.icons.outlined.Lock
 import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.outlined.StickyNote2
@@ -85,6 +93,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
@@ -97,16 +106,26 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import dev.offlineoffice.app.session.PdfSession
 import dev.offlineoffice.app.session.convertScan
 import dev.offlineoffice.app.session.changeWord
+import dev.offlineoffice.app.ui.LocalAmoled
+import dev.offlineoffice.app.ui.LocalDarkTheme
 import dev.offlineoffice.app.ui.LocalFullScreen
+import dev.offlineoffice.app.ui.LocalStyle
+import dev.offlineoffice.app.ui.feedbackMotionEnabled
 import dev.offlineoffice.app.ui.openExternalLink
+import dev.offlineoffice.app.ui.pressSpring
 import dev.offlineoffice.app.text.WordCounter
 import dev.offlineoffice.pdf.AnnotType
 import dev.offlineoffice.pdf.FormType
@@ -162,6 +181,8 @@ fun PdfViewer(session: PdfSession, onRemoveLock: (() -> Unit)? = null) {
 
     val marks by session.marks.collectAsState()
     val pending = marks.lastOrNull()
+    val fullScreen = LocalFullScreen.current
+    val motion = feedbackMotionEnabled()
     LaunchedEffect(pending?.id) { state.selectedMark = pending?.id }
 
     Column(Modifier.fillMaxSize()) {
@@ -192,7 +213,8 @@ fun PdfViewer(session: PdfSession, onRemoveLock: (() -> Unit)? = null) {
                 } finally { detecting = false }
             }
             val canUndo by session.canUndo.collectAsState()
-            Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
+            val editBarColor = if (LocalAmoled.current) Color(0xFF0E1319) else MaterialTheme.colorScheme.surfaceContainer
+            Surface(color = editBarColor) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onClick = state::undo, enabled = canUndo) {
                         Icon(Icons.AutoMirrored.Outlined.Undo, "Undo")
@@ -203,35 +225,12 @@ fun PdfViewer(session: PdfSession, onRemoveLock: (() -> Unit)? = null) {
                     TextButton(onClick = state::toggleTextMode) { Text("Done") }
                 }
             }
-        } else if (!LocalFullScreen.current) {
-            PdfToolbar(
-                state = state,
-                onThumbnails = {
-                    state.commitEdit()
-                    state.finishDrawing()
-                    state.clearSelection()
-                    state.selectAnnotation(null)
-                    state.closeSearch()
-                    state.tool = null
-                    showThumbnails = true
-                },
-                onSign = {
-                    state.commitEdit()
-                    state.finishDrawing()
-                    state.clearSelection()
-                    state.selectAnnotation(null)
-                    state.tool = null
-                    state.signatureTarget = null
-                    showSignatures = true
-                },
-                onRemoveLock = if (session.passwordProtected && !locked) onRemoveLock else null,
-            )
         }
-        if (session.passwordProtected && !LocalFullScreen.current) {
+        if (session.passwordProtected && !fullScreen) {
             var acknowledged by remember(session) { mutableStateOf(false) }
             if (!acknowledged) Notice((session.restrictionHint?:"Protected PDF. Restrictions unknown.")+" Exports may lose encryption. Keep your original.", "OK") { acknowledged=true }
         }
-        if (session.possibleSignature && !LocalFullScreen.current) {
+        if (session.possibleSignature && !fullScreen) {
             var warned by remember(session) { mutableStateOf(false) }
             if (!warned) Notice("Possible certificate signature. FileYo cannot verify it. Editing may invalidate it. Save a copy.", "OK") { warned = true }
         }
@@ -241,11 +240,17 @@ fun PdfViewer(session: PdfSession, onRemoveLock: (() -> Unit)? = null) {
         if (state.searchOpen) SearchBar(state)
 
         val density = LocalDensity.current
-        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().background(Color(0xFF5F6368)).clipToBounds()) {
+        val canvasBackdrop = when {
+            LocalAmoled.current -> Color(0xFF0A0E13)
+            LocalDarkTheme.current -> Color(0xFF181F26)
+            else -> Color(0xFF5F6368)
+        }
+        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth().background(canvasBackdrop).clipToBounds()) {
             val viewport = IntSize(constraints.maxWidth, constraints.maxHeight)
             state.viewport = viewport
             state.paddingPx = with(density) { 8.dp.toPx() }
             val contentWidth = with(density) { state.contentWidthPx.toDp() }
+            val bottomClearance = if (fullScreen) 8.dp else 92.dp
             Box(
                 Modifier
                     .fillMaxSize()
@@ -264,32 +269,73 @@ fun PdfViewer(session: PdfSession, onRemoveLock: (() -> Unit)? = null) {
                 LazyColumn(
                     state = listState,
                     modifier = Modifier.width(contentWidth).fillMaxHeight(),
-                    contentPadding = PaddingValues(8.dp),
+                    contentPadding = PaddingValues(start = 8.dp, top = 8.dp, end = 8.dp, bottom = bottomClearance),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     items(session.pageSizes.size) { index -> PdfPageItem(state, index) }
                 }
             }
-            // Floats over the pages so the layout (and the tap target) does not shift when it goes.
-            state.tool?.let { tool ->
-                Box(Modifier.align(Alignment.TopCenter).padding(8.dp)) {
+            // Contextual tool bars sit cleanly right above the floating bottom pill so they never overlap it.
+            val contextualBottomPad = if (fullScreen) 12.dp else 90.dp
+            Column(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(start = 12.dp, end = 12.dp, bottom = contextualBottomPad),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                state.tool?.let { tool ->
                     Notice(tool.hint, action = "Cancel") { state.tool = null }
                 }
-            }
-            state.selection?.let { selection ->
-                Box(Modifier.align(Alignment.TopCenter).padding(8.dp)) { SelectionBar(state, selection) }
-            }
-            state.selectedHighlight?.let { annotation ->
-                Box(Modifier.align(Alignment.TopCenter).padding(8.dp)) {
+                state.selection?.let { selection ->
+                    SelectionBar(state, selection)
+                }
+                state.selectedHighlight?.let { annotation ->
                     val label = if (annotation.type == AnnotType.NOTE) "Note: ${state.selectedNoteText.orEmpty()}" else annotation.type.label
                     Notice(label, action = "Remove", onAction = state::removeSelectedHighlight)
                 }
+                state.drawTool?.let { tool ->
+                    DrawBar(state, tool)
+                }
             }
-            state.drawTool?.let { tool ->
-                Box(Modifier.align(Alignment.TopCenter).padding(8.dp)) { DrawBar(state, tool) }
+            PdfMiniPageScrubber(
+                state = state,
+                listState = listState,
+                trackHeightPx = viewport.height,
+                bottomInsetPx = with(density) { if (fullScreen) 12.dp.toPx() else 90.dp.toPx() },
+                modifier = Modifier.align(Alignment.TopEnd),
+            )
+            // Sleek uninterrupted floating bottom pill: Edit · Mark · Draw · Sign · More
+            androidx.compose.animation.AnimatedVisibility(
+                visible = !fullScreen,
+                enter = fadeIn(tween(if (motion) 180 else 0)),
+                exit = fadeOut(tween(if (motion) 140 else 0)),
+                modifier = Modifier.align(Alignment.BottomCenter).padding(horizontal = 16.dp, vertical = 14.dp),
+            ) {
+                PdfBottomPill(
+                    state = state,
+                    onThumbnails = {
+                        state.commitEdit()
+                        state.finishDrawing()
+                        state.clearSelection()
+                        state.selectAnnotation(null)
+                        state.closeSearch()
+                        state.tool = null
+                        showThumbnails = true
+                    },
+                    onSign = {
+                        state.commitEdit()
+                        state.finishDrawing()
+                        state.clearSelection()
+                        state.selectAnnotation(null)
+                        state.tool = null
+                        state.signatureTarget = null
+                        showSignatures = true
+                    },
+                    onRemoveLock = if (session.passwordProtected && !locked) onRemoveLock else null,
+                )
             }
-            PdfMiniPageScrubber(state, listState, viewport.height, Modifier.align(Alignment.TopEnd))
         }
     }
 
@@ -324,11 +370,13 @@ private fun PdfMiniPageScrubber(
     state: PdfViewerState,
     listState: LazyListState,
     trackHeightPx: Int,
+    bottomInsetPx: Float = 0f,
     modifier: Modifier = Modifier,
 ) {
     val pages = state.session.pageSizes.size
     if (pages <= 0) return
 
+    val motion = feedbackMotionEnabled()
     val scale = state.scale
     val spacing = state.paddingPx
     val tops = remember(scale, spacing, pages) {
@@ -342,7 +390,8 @@ private fun PdfMiniPageScrubber(
     val density = LocalDensity.current
     val pillHeightPx = with(density) { 40.dp.toPx() }
     val verticalPadPx = with(density) { 12.dp.toPx() }
-    val travel = (trackHeightPx - pillHeightPx - verticalPadPx * 2f).coerceAtLeast(1f)
+    val effectiveBottomPx = maxOf(verticalPadPx, bottomInsetPx)
+    val travel = (trackHeightPx - pillHeightPx - verticalPadPx - effectiveBottomPx).coerceAtLeast(1f)
 
     var dragging by remember { mutableStateOf(false) }
     var dragFraction by remember { mutableStateOf<Float?>(null) }
@@ -411,23 +460,46 @@ private fun PdfMiniPageScrubber(
                     }
                 },
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
+            // Floating mini page preview bubble beside the thumb while dragging.
             AnimatedVisibility(
-                visible = expanded || dragging,
-                enter = fadeIn(),
-                exit = fadeOut(),
+                visible = dragging,
+                enter = fadeIn(tween(if (motion) 120 else 0)),
+                exit = fadeOut(tween(if (motion) 160 else 0)),
             ) {
                 Surface(
-                    shape = RoundedCornerShape(999.dp),
-                    color = MaterialTheme.colorScheme.inverseSurface.copy(alpha = if (dragging) 0.96f else 0.84f),
-                    shadowElevation = if (dragging) 6.dp else 2.dp,
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.inverseSurface.copy(alpha = 0.96f),
+                    shadowElevation = 6.dp,
                 ) {
                     Text(
-                        "$displayedPage / $pages",
+                        text = "Page $displayedPage of $pages",
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                        color = MaterialTheme.colorScheme.inverseOnSurface,
+                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold),
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                }
+            }
+            AnimatedVisibility(
+                visible = expanded && !dragging,
+                enter = fadeIn(tween(if (motion) 140 else 0)),
+                exit = fadeOut(tween(if (motion) 180 else 0)),
+            ) {
+                Surface(
+                    shape = CircleShape,
+                    color = MaterialTheme.colorScheme.inverseSurface.copy(alpha = 0.84f),
+                    shadowElevation = 2.dp,
+                ) {
+                    Text(
+                        text = "$displayedPage / $pages",
                         modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
                         color = MaterialTheme.colorScheme.inverseOnSurface,
                         style = MaterialTheme.typography.labelMedium,
+                        maxLines = 1,
+                        softWrap = false,
                     )
                 }
             }
@@ -475,7 +547,7 @@ private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.detectPi
 }
 
 @Composable
-private fun PdfToolbar(
+private fun PdfBottomPill(
     state: PdfViewerState,
     onThumbnails: () -> Unit,
     onSign: () -> Unit,
@@ -483,6 +555,12 @@ private fun PdfToolbar(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val colors = MaterialTheme.colorScheme
+    val amoled = LocalAmoled.current
+    val motion = feedbackMotionEnabled()
+    val pillColor = if (amoled) Color(0xFF0E1319) else colors.surfaceContainerLowest
+    val pillBorder = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = if (amoled) 0.9f else 0.75f))
+
     var loadingPicture by remember { mutableStateOf(false) }
     val picturePicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) scope.launch {
@@ -498,164 +576,334 @@ private fun PdfToolbar(
             }
         }
     }
-    if (loadingPicture) {
-        Notice("Opening picture…")
-        return
-    }
     var redact by remember { mutableStateOf(false) }
     if (redact) RedactDialog(state) { redact = false }
     var compress by remember { mutableStateOf(false) }
     var forms by remember { mutableStateOf(false) }
     var designer by remember { mutableStateOf(false) }
-    if(designer) FormDesigner(state){designer=false}
+    if (designer) FormDesigner(state) { designer = false }
     var flatten by remember { mutableStateOf(false) }
-    if (forms) FormReview(state,{forms=false},{forms=false;flatten=true;compress=true})
-    if (compress) CompactDialog(state,flatten) { compress=false; flatten=false }
-    val hide by (context.applicationContext as dev.offlineoffice.app.OfficeApp).settings.hideUnused.collectAsState()
-    var expanded by remember(hide) { mutableStateOf(false) }
-    var fillMenu by remember { mutableStateOf(false) }
-    var zoomMenu by remember { mutableStateOf(false) }
-    var annotateMenu by remember { mutableStateOf(false) }
-    var overflowMenu by remember { mutableStateOf(false) }
-    Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
-        Row(
-            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
+    if (forms) FormReview(state, { forms = false }, { forms = false; flatten = true; compress = true })
+    if (compress) CompactDialog(state, flatten) { compress = false; flatten = false }
+    var ocrPage by remember { mutableStateOf<Int?>(null) }
+    ocrPage?.let { page -> ScanOcrDialog(state, page) { ocrPage = null } }
+
+    var editMenu by remember { mutableStateOf(false) }
+    var markMenu by remember { mutableStateOf(false) }
+    var drawMenu by remember { mutableStateOf(false) }
+    var moreMenu by remember { mutableStateOf(false) }
+    val canUndo by state.session.canUndo.collectAsState()
+
+    val editActive = state.editTextMode || state.tool == PlaceTool.TEXT ||
+        state.tool == PlaceTool.CHECK || state.tool == PlaceTool.CROSS || editMenu
+    val markActive = state.tool == PlaceTool.NOTE || state.selection != null || markMenu
+    val drawActive = state.drawTool != null || drawMenu
+    val moreActive = moreMenu
+
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        if (loadingPicture) {
+            Notice("Opening picture…")
+        }
+        Surface(
+            modifier = Modifier.widthIn(max = 520.dp).fillMaxWidth().height(62.dp),
+            shape = CircleShape,
+            color = pillColor,
+            shadowElevation = if (amoled) 0.dp else 8.dp,
+            border = pillBorder,
         ) {
-            TextButton(onClick = state::toggleTextMode) {
-                Icon(Icons.Outlined.EditNote, null, Modifier.size(20.dp))
-                Spacer(Modifier.width(4.dp))
-                Text("Edit text")
-            }
-            IconButton(onClick = onThumbnails) { Icon(Icons.Outlined.GridView, "Pages") }
-            IconButton(onClick = { state.searchOpen = !state.searchOpen; if (!state.searchOpen) state.closeSearch() }) {
-                Icon(Icons.Outlined.Search, "Search")
-            }
-            val canUndo by state.session.canUndo.collectAsState()
-            IconButton(onClick = state::undo, enabled = canUndo) {
-                Icon(Icons.AutoMirrored.Outlined.Undo, "Undo")
-            }
-            Spacer(Modifier.width(8.dp))
-            Box {
-                TextButton(onClick = { state.commitEdit(); annotateMenu = true }) {
-                    Icon(Icons.Outlined.Brush, null, Modifier.size(20.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text("Annotate")
+            Row(
+                modifier = Modifier.fillMaxSize().padding(horizontal = 5.dp, vertical = 5.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(Modifier.weight(1f)) {
+                    PdfPillItem(
+                        label = "Edit",
+                        active = editActive,
+                        motion = motion,
+                        onClick = { editMenu = true },
+                    ) { tint ->
+                        Icon(Icons.Outlined.EditNote, null, Modifier.size(21.dp), tint = tint)
+                    }
+                    DropdownMenu(expanded = editMenu, onDismissRequest = { editMenu = false }) {
+                        DropdownMenuItem(
+                            text = { Text(if (state.editTextMode) "Done editing text" else "Edit text") },
+                            leadingIcon = { Icon(Icons.Outlined.EditNote, null) },
+                            onClick = { editMenu = false; state.toggleTextMode() },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Add text") },
+                            onClick = { editMenu = false; state.commitEdit(); state.finishDrawing(); state.tool = PlaceTool.TEXT },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Add check mark  ✓") },
+                            onClick = { editMenu = false; state.commitEdit(); state.finishDrawing(); state.tool = PlaceTool.CHECK },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Add cross mark  ✗") },
+                            onClick = { editMenu = false; state.commitEdit(); state.finishDrawing(); state.tool = PlaceTool.CROSS },
+                        )
+                        if (canUndo) {
+                            DropdownMenuItem(
+                                text = { Text("Undo") },
+                                leadingIcon = { Icon(Icons.AutoMirrored.Outlined.Undo, null) },
+                                onClick = { editMenu = false; state.undo() },
+                            )
+                        }
+                    }
                 }
-                DropdownMenu(expanded = annotateMenu, onDismissRequest = { annotateMenu = false }) {
-                    DropdownMenuItem(
-                        text = { Text("Insert picture") },
-                        leadingIcon = { Icon(Icons.Outlined.Image, null) },
-                        onClick = {
-                            annotateMenu = false
-                            state.finishDrawing()
-                            state.clearSelection()
-                            state.selectAnnotation(null)
-                            state.tool = null
-                            picturePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-                        },
-                    )
-                    DropdownMenuItem(
-                        text = { Text("Draw") },
-                        leadingIcon = { Icon(Icons.Outlined.Gesture, null) },
-                        onClick = { annotateMenu = false; state.startDrawing(DrawTool.INK) },
-                    )
-                    DropdownMenuItem(
-                        text = { Text("Rectangle") },
-                        leadingIcon = { Icon(Icons.Outlined.CropSquare, null) },
-                        onClick = { annotateMenu = false; state.startDrawing(DrawTool.RECT) },
-                    )
-                    DropdownMenuItem(
-                        text = { Text("Ellipse") },
-                        leadingIcon = { Icon(Icons.Outlined.Circle, null) },
-                        onClick = { annotateMenu = false; state.startDrawing(DrawTool.ELLIPSE) },
-                    )
-                    DropdownMenuItem(
-                        text = { Text("Note") },
-                        leadingIcon = { Icon(Icons.Outlined.StickyNote2, null) },
-                        onClick = { annotateMenu = false; state.finishDrawing(); state.tool = PlaceTool.NOTE },
-                    )
-                    DropdownMenuItem(
-                        text = { Text("Highlight or underline text") },
-                        leadingIcon = { Icon(Icons.Outlined.BorderColor, null) },
-                        onClick = { annotateMenu = false; state.showMessage("Long-press a word and drag to select text, then choose a highlight colour, underline or strike-out.") },
-                    )
+                Box(Modifier.weight(1f)) {
+                    PdfPillItem(
+                        label = "Mark",
+                        active = markActive,
+                        motion = motion,
+                        onClick = { state.commitEdit(); markMenu = true },
+                    ) { tint ->
+                        Icon(Icons.Outlined.BorderColor, null, Modifier.size(20.dp), tint = tint)
+                    }
+                    DropdownMenu(expanded = markMenu, onDismissRequest = { markMenu = false }) {
+                        DropdownMenuItem(
+                            text = { Text("Highlight or underline") },
+                            leadingIcon = { Icon(Icons.Outlined.BorderColor, null) },
+                            onClick = {
+                                markMenu = false
+                                state.showMessage("Long-press a word and drag to select text, then choose a highlight colour, underline or strike-out.")
+                            },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Add note") },
+                            leadingIcon = { Icon(Icons.Outlined.StickyNote2, null) },
+                            onClick = { markMenu = false; state.finishDrawing(); state.tool = PlaceTool.NOTE },
+                        )
+                    }
                 }
-            }
-            Box {
-                TextButton(onClick = { state.commitEdit(); state.finishDrawing(); fillMenu = true }) {
-                    Icon(Icons.Outlined.EditNote, null, Modifier.size(20.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text("Fill")
+                Box(Modifier.weight(1f)) {
+                    PdfPillItem(
+                        label = "Draw",
+                        active = drawActive,
+                        motion = motion,
+                        onClick = { state.commitEdit(); drawMenu = true },
+                    ) { tint ->
+                        Icon(Icons.Outlined.Gesture, null, Modifier.size(20.dp), tint = tint)
+                    }
+                    DropdownMenu(expanded = drawMenu, onDismissRequest = { drawMenu = false }) {
+                        DropdownMenuItem(
+                            text = { Text("Freehand ink") },
+                            leadingIcon = { Icon(Icons.Outlined.Gesture, null) },
+                            onClick = { drawMenu = false; state.startDrawing(DrawTool.INK) },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Rectangle") },
+                            leadingIcon = { Icon(Icons.Outlined.CropSquare, null) },
+                            onClick = { drawMenu = false; state.startDrawing(DrawTool.RECT) },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Ellipse") },
+                            leadingIcon = { Icon(Icons.Outlined.Circle, null) },
+                            onClick = { drawMenu = false; state.startDrawing(DrawTool.ELLIPSE) },
+                        )
+                    }
                 }
-                DropdownMenu(expanded = fillMenu, onDismissRequest = { fillMenu = false }) {
-                    DropdownMenuItem(text = { Text("Add text") }, onClick = { fillMenu = false; state.tool = PlaceTool.TEXT })
-                    DropdownMenuItem(text = { Text("Add check mark  ✓") }, onClick = { fillMenu = false; state.tool = PlaceTool.CHECK })
-                    DropdownMenuItem(text = { Text("Add cross mark  ✗") }, onClick = { fillMenu = false; state.tool = PlaceTool.CROSS })
+                Box(Modifier.weight(1f)) {
+                    PdfPillItem(
+                        label = "Sign",
+                        active = false,
+                        motion = motion,
+                        onClick = onSign,
+                    ) { tint ->
+                        Icon(Icons.Outlined.Draw, null, Modifier.size(20.dp), tint = tint)
+                    }
                 }
-            }
-            TextButton(onClick = onSign) {
-                Icon(Icons.Outlined.Draw, null, Modifier.size(20.dp))
-                Spacer(Modifier.width(4.dp))
-                Text("Sign")
-            }
-            if (!state.session.prefersSaveAsNew && state.session.marks.value.isEmpty()) TextButton(onClick={designer=true}) {Text("Create form")}
-            if (state.session.formType==FormType.ACRO_FORM || state.session.formType==FormType.XFA_FOREGROUND) {
-                TextButton(onClick={state.commitEdit(); state.finishDrawing(); forms=true}) { Text("Check form") }
-            }
-            if (hide) TextButton(onClick = { expanded = !expanded }) { Text(if (expanded) "Less" else "More") }
-            if (!hide || expanded) {
-            TextButton(onClick = {
-                if (state.session.pageSizes.isNotEmpty()) {
-                    state.commitEdit()
-                    state.finishDrawing()
-                    compress = true
-                }
-            }) { Text("Compress") }
-            TextButton(onClick = {
-                if (state.session.pageSizes.isNotEmpty()) {
-                    state.commitEdit()
-                    state.finishDrawing()
-                    redact = true
-                }
-            }) { Text("Redact & clean") }
-            IconButton(onClick = { state.zoomBy(1 / 1.25f) }, enabled = state.zoom > state.minZoom * 1.001f) {
-                Icon(Icons.Outlined.ZoomOut, "Zoom out")
-            }
-            Box {
-                TextButton(onClick = { zoomMenu = true }) { Text("${state.percent}%", style = MaterialTheme.typography.labelLarge) }
-                DropdownMenu(expanded = zoomMenu, onDismissRequest = { zoomMenu = false }) {
-                    DropdownMenuItem(text = { Text("Fit width") }, onClick = { zoomMenu = false; state.zoomTo(1f) })
-                    DropdownMenuItem(text = { Text("Fit page") }, onClick = { zoomMenu = false; state.zoomTo(state.fitPageZoom) })
-                    PdfViewerState.ZOOM_PRESETS.forEach { percent ->
-                        val zoom = state.zoomForPercent(percent)
-                        if (zoom in state.minZoom..state.maxZoom) {
-                            DropdownMenuItem(text = { Text("$percent%") }, onClick = { zoomMenu = false; state.zoomTo(zoom) })
+                Box(Modifier.weight(1f)) {
+                    PdfPillItem(
+                        label = "More",
+                        active = moreActive,
+                        motion = motion,
+                        onClick = { moreMenu = true },
+                    ) { tint ->
+                        Icon(Icons.Outlined.MoreVert, null, Modifier.size(20.dp), tint = tint)
+                    }
+                    DropdownMenu(expanded = moreMenu, onDismissRequest = { moreMenu = false }) {
+                        DropdownMenuItem(
+                            text = { Text("OCR / Find words") },
+                            leadingIcon = { Icon(Icons.Outlined.EditNote, null) },
+                            onClick = {
+                                moreMenu = false
+                                state.commitEdit()
+                                state.clearSelection()
+                                val current = state.session.currentPage
+                                scope.launch {
+                                    if (state.session.scanSource(current, true)) ocrPage = current
+                                    else state.showMessage("Original layout kept. Tap a blue text outline. OCR is for image-only pages.")
+                                }
+                            },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Redact & clean") },
+                            leadingIcon = { Icon(Icons.Outlined.Brush, null) },
+                            onClick = {
+                                moreMenu = false
+                                if (state.session.pageSizes.isNotEmpty()) {
+                                    state.commitEdit()
+                                    state.finishDrawing()
+                                    redact = true
+                                }
+                            },
+                        )
+                        if (state.session.formType == FormType.ACRO_FORM || state.session.formType == FormType.XFA_FOREGROUND) {
+                            DropdownMenuItem(
+                                text = { Text("Form fields") },
+                                leadingIcon = { Icon(Icons.Outlined.Checklist, null) },
+                                onClick = {
+                                    moreMenu = false
+                                    state.commitEdit()
+                                    state.finishDrawing()
+                                    forms = true
+                                },
+                            )
+                        }
+                        if (!state.session.prefersSaveAsNew && state.session.marks.value.isEmpty()) {
+                            DropdownMenuItem(
+                                text = { Text("Create form") },
+                                leadingIcon = { Icon(Icons.Outlined.Checklist, null) },
+                                onClick = { moreMenu = false; designer = true },
+                            )
+                        }
+                        DropdownMenuItem(
+                            text = { Text("Pages / Thumbnails") },
+                            leadingIcon = { Icon(Icons.Outlined.GridView, null) },
+                            onClick = { moreMenu = false; onThumbnails() },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Pictures") },
+                            leadingIcon = { Icon(Icons.Outlined.Image, null) },
+                            onClick = {
+                                moreMenu = false
+                                state.finishDrawing()
+                                state.clearSelection()
+                                state.selectAnnotation(null)
+                                state.tool = null
+                                picturePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                            },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Search") },
+                            leadingIcon = { Icon(Icons.Outlined.Search, null) },
+                            onClick = {
+                                moreMenu = false
+                                state.searchOpen = !state.searchOpen
+                                if (!state.searchOpen) state.closeSearch()
+                            },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Compress") },
+                            onClick = {
+                                moreMenu = false
+                                if (state.session.pageSizes.isNotEmpty()) {
+                                    state.commitEdit()
+                                    state.finishDrawing()
+                                    compress = true
+                                }
+                            },
+                        )
+                        if (canUndo) {
+                            DropdownMenuItem(
+                                text = { Text("Undo") },
+                                leadingIcon = { Icon(Icons.AutoMirrored.Outlined.Undo, null) },
+                                onClick = { moreMenu = false; state.undo() },
+                            )
+                        }
+                        DropdownMenuItem(
+                            text = { Text("Zoom in (${state.percent}%)") },
+                            leadingIcon = { Icon(Icons.Outlined.ZoomIn, null) },
+                            enabled = state.zoom < state.maxZoom * 0.999f,
+                            onClick = { moreMenu = false; state.zoomBy(1.25f) },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Zoom out") },
+                            leadingIcon = { Icon(Icons.Outlined.ZoomOut, null) },
+                            enabled = state.zoom > state.minZoom * 1.001f,
+                            onClick = { moreMenu = false; state.zoomBy(1 / 1.25f) },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Fit width") },
+                            onClick = { moreMenu = false; state.zoomTo(1f) },
+                        )
+                        DropdownMenuItem(
+                            text = { Text("Fit page") },
+                            onClick = { moreMenu = false; state.zoomTo(state.fitPageZoom) },
+                        )
+                        if (onRemoveLock != null) {
+                            DropdownMenuItem(
+                                text = { Text("Remove file lock") },
+                                leadingIcon = { Icon(Icons.Outlined.Lock, null) },
+                                onClick = {
+                                    moreMenu = false
+                                    onRemoveLock()
+                                },
+                            )
                         }
                     }
                 }
             }
-            IconButton(onClick = { state.zoomBy(1.25f) }, enabled = state.zoom < state.maxZoom * 0.999f) {
-                Icon(Icons.Outlined.ZoomIn, "Zoom in")
-            }
-            }
-            if (onRemoveLock != null) {
-                Box {
-                    IconButton(onClick = { overflowMenu = true }) {
-                        Icon(Icons.Outlined.MoreVert, "More options")
-                    }
-                    DropdownMenu(expanded = overflowMenu, onDismissRequest = { overflowMenu = false }) {
-                        DropdownMenuItem(
-                            text = { Text("Remove file lock") },
-                            onClick = {
-                                overflowMenu = false
-                                onRemoveLock()
-                            },
-                        )
-                    }
-                }
-            }
         }
+    }
+}
+
+@Composable
+private fun PdfPillItem(
+    label: String,
+    active: Boolean,
+    motion: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    icon: @Composable (Color) -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val style = LocalStyle.current
+    val animMs = if (motion) style.ms(180) else 0
+    val bg by animateColorAsState(
+        targetValue = if (active) colors.primaryContainer else Color.Transparent,
+        animationSpec = tween(animMs),
+        label = "PdfPillBg",
+    )
+    val contentColor by animateColorAsState(
+        targetValue = if (active) colors.onPrimaryContainer else colors.onSurfaceVariant,
+        animationSpec = tween(animMs),
+        label = "PdfPillInk",
+    )
+    val press = remember { MutableInteractionSource() }
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .pressSpring(press)
+            .clip(CircleShape)
+            .background(bg)
+            .clickable(
+                interactionSource = press,
+                indication = null,
+                role = Role.Tab,
+                onClick = onClick,
+            )
+            .semantics {
+                if (active) stateDescription = "Selected"
+            },
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        icon(contentColor)
+        Spacer(Modifier.height(2.dp))
+        Text(
+            text = label,
+            fontSize = 11.sp,
+            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+            color = contentColor,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 
@@ -665,7 +913,8 @@ private fun SearchBar(state: PdfViewerState) {
     if(replace) ReplaceRunsDialog(state) { replace=false }
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { focus.requestFocus() }
-    Surface(color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+    val searchBarColor = if (LocalAmoled.current) Color(0xFF0E1319) else MaterialTheme.colorScheme.surfaceContainerHigh
+    Surface(color = searchBarColor) {
         Column {
             Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = state::closeSearch) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, "Close search") }
@@ -936,23 +1185,30 @@ private fun ScanButton(state: PdfViewerState) {
     val session = state.session
     val scope = rememberCoroutineScope()
     var page by remember { mutableStateOf<Int?>(null) }
-    var progress by remember { mutableStateOf<String?>(null) }
-    var summary by remember { mutableStateOf<String?>(null) }
-    var stop by remember { mutableStateOf(false) }
     TextButton(onClick = {
         state.commitEdit()
         state.clearSelection()
         val current = session.currentPage
         scope.launch {
-            if (session.scanSource(current,true)) page = current
+            if (session.scanSource(current, true)) page = current
             else state.showMessage("Original layout kept. Tap a blue text outline. OCR is for image-only pages.")
         }
     }) { Text("OCR") }
     val selected = page ?: return
+    ScanOcrDialog(state, selected) { page = null }
+}
+
+@Composable
+private fun ScanOcrDialog(state: PdfViewerState, selected: Int, onDismiss: () -> Unit) {
+    val session = state.session
+    val scope = rememberCoroutineScope()
+    var progress by remember { mutableStateOf<String?>(null) }
+    var summary by remember { mutableStateOf<String?>(null) }
+    var stop by remember { mutableStateOf(false) }
     var rebuild by remember(selected) { mutableStateOf<Boolean?>(null) }
     var canRebuild by remember(selected) { mutableStateOf(false) }
-    LaunchedEffect(selected) { canRebuild = session.scanSource(selected,false) }
-    fun close() { page = null; summary = null }
+    LaunchedEffect(selected) { canRebuild = session.scanSource(selected, false) }
+    fun close() { summary = null; onDismiss() }
     var chooseArea by remember(selected) { mutableStateOf(false) }
     fun start(area:dev.offlineoffice.pdf.PageRect?) {
         state.reviewWords = emptyList()

@@ -29,7 +29,7 @@ class Preview32HomeTest : SaveFixture(){
         val messages=mutableListOf<String>()
         Robolectric.buildActivity(ComponentActivity::class.java).setup().use{c->
             val a=c.get()
-            a.setContent{ConvertFiles(app.tabs,show.value,{show.value=false},{messages.add(it)}){fail("Unexpected success")}}
+            a.setContent{ConvertFiles(app.tabs,show.value,{show.value=false},{messages.add(it)},savedCopy={fail("Unexpected success")})}
             val wm=Class.forName("android.view.WindowManagerGlobal")
             val views=wm.getDeclaredField("mViews").apply{isAccessible=true}.get(wm.getMethod("getInstance").invoke(null)) as List<*>
             fun tap(name:String){
